@@ -12,7 +12,7 @@ function uniforms(canvas, cam, gpu) {
   let p = mat4.create(),
     v = mat4.create(),
     light = mat4.create(),
-    params = new Float32Array(64)
+    params = new Float32Array(68)
   ;(gpu ? mat4.perspectiveZO : mat4.perspectiveNO)(p, cam.fov, aspect, 0.047, 5400)
   mat4.lookAt(v, cam.eye, add(cam.eye, cam.look), cam.up)
   mat4.multiply(v, p, v)
@@ -38,6 +38,7 @@ function uniforms(canvas, cam, gpu) {
   params.set(cam.board, 52)
   params.set(cam.palm, 56)
   params.set(cam.car || [1e4, 1e4, 1, 0], 60)
+  if (cam.subject) params.set(cam.subject, 64)
   return params
 }
 function resize(canvas) {
@@ -86,7 +87,7 @@ async function webGPU(canvas, d, maps) {
       attributes: [0, 1, 2, 3].map((i) => ({ shaderLocation: i, format: 'float32x3', offset: i * 12 })),
     },
   ]
-  const uniformsBuf = d.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+  const uniformsBuf = d.createBuffer({ size: 272, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
   const texture = (size, format, sampleCount = 1, usage = 0) =>
     d.createTexture({ size, format, sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT | usage })
   const shadow = texture(

@@ -1,3 +1,5 @@
+import { Race } from './race.js'
+import { setupTilt } from './tilt.js'
 import { upcoming, vehicle, stopping, lane } from './traffic.js'
 import { Fall } from './fall.js'
 import { Wheels } from './audio.js'
@@ -33,6 +35,7 @@ let gfx,
   chunks = new Map(),
   horizon,
   person
+let race, rivalMesh, soloSetup
 let fall = null,
   initialView,
   carMesh,
@@ -116,6 +119,23 @@ function render() {
   person = gfx.upload(posed, person)
   near.push(person)
   if (cam !== 2 || fall) world.unshift(person)
+  const rival = race?.opponent
+  if (rival && !fall && Math.abs(rival.s - p.s) < 92 && rival.s - p.s > -4) {
+    // Hide an overlapping rival in the chase camera instead of blocking the player.
+    const apart = Math.abs(rival.x - p.x) > 0.62 || rival.s > p.s + 1.15
+    if (apart || (cam === 2 && rival.s > p.s + 0.7)) {
+      const other = rider(rival, clock)
+      for (let i = 0; i < other.n; i += 12)
+        if (other.data[i + 9] === 12) {
+          other.data[i + 6] = 1
+          other.data[i + 7] *= 0.43
+          other.data[i + 8] *= 0.12
+        }
+      rivalMesh = gfx.upload(other, rivalMesh)
+      world.push(rivalMesh)
+      near.push(rivalMesh)
+    }
+  }
   const car = fall ? carAtImpact : upcoming(p.s, p.time)
   const carS = car.s - (fall?.traffic ? stopping(fall.time) : fall ? 12 * fall.time : 0)
   if (setup.traffic && carS - p.s < 245 && carS > p.s - 35 && carS < 2815) {
@@ -126,6 +146,7 @@ function render() {
   world.push(horizon)
   tracks(world)
   const lens = fall ? fall.camera(initialView, clock) : camera()
+  if (fall) lens.subject = [...fall.center, 1]
   lens.board = fall ? [1e4, 1e4, 1, 0] : [board.origin[0], board.origin[2], board.F[0], board.F[2]]
   const palm = posed.contact
   lens.palm = palm ? [palm[0], palm[2], preview.slide, 0] : [0, 0, 0, 0]
@@ -196,8 +217,7 @@ function routeMap() {
     path = ''
   for (let i = from; i <= to; i += 2) {
     path += (i === from ? 'M' : 'L') + map(i).join(',')
-    if (i > p.s && Math.abs(road(i).k) > 0.026)
-      warning += 'M' + map(i - 2).join(',') + 'L' + map(i).join(',')
+    if (i > p.s && Math.abs(road(i).k) > 0.026) warning += 'M' + map(i - 2).join(',') + 'L' + map(i).join(',')
     if (i <= p.s) past = path
   }
   for (let id of ['outline', 'path']) $(id).setAttribute('d', path)
@@ -261,10 +281,7 @@ function stanceKeys() {
   document
     .querySelectorAll('kbd')
     .forEach((el, i) =>
-      el.classList.toggle(
-        'held',
-        keys.has(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'][i]),
-      ),
+      el.classList.toggle('held', keys.has(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'][i])),
     )
   document
     .querySelectorAll('[data-key]')
@@ -355,9 +372,10 @@ function soundButton() {
   button.querySelector('use').setAttribute('href', sound.enabled ? '#soundOn' : '#soundOff')
   button.ariaLabel = sound.enabled ? 'Mute sound' : 'Enable sound'
   button.title = button.ariaLabel + ' (M)'
-  button.title = button.ariaLabel + ' (M)'
 }
+let tilt
 function setupUI() {
+  tilt = setupTilt($)
   sound.enabled = getSave('audio') !== 'off'
   soundButton()
   function traffic(value) {
@@ -417,6 +435,7 @@ function setupUI() {
   $('mi').onclick = () => units(true)
   $('km').onclick = () => units(false)
   $('reset').onclick = () => {
+    tilt.stop()
     fields.forEach(([key], i) => {
       let a = $('parameters').querySelectorAll('input')[i]
       a.value = baseline[key]
@@ -425,6 +444,39 @@ function setupUI() {
     units(true)
     traffic(true)
   }
+  race = new Race($, {
+    audio: () => sound.start(),
+    grid: (ride) => {
+      if (!soloSetup) soloSetup = setup
+      setup = { ...baseline }
+      launch(true, true)
+      p = ride
+      focus = 1
+      camHeading = 0.43 * p.heading
+      camCurve = road(p.s).k
+      document.body.classList.add('racing')
+      setMode('grid')
+    },
+    go: (at) => {
+      launch()
+      previous = at
+    },
+    stop: () => {
+      if (!fall) setMode('paused')
+    },
+    state: () => p,
+    home: () => {
+      if (soloSetup) setup = soloSetup
+      soloSetup = null
+      document.body.classList.remove('racing')
+      if (rivalMesh) {
+        gfx.free(rivalMesh)
+        rivalMesh = null
+      }
+      launch(true, true)
+      dirty = true
+    },
+  })
   $('retry').onclick = () => launch(true)
   $('exit').onclick = () => launch(true, true)
   $('start').onclick = () => launch()
@@ -469,6 +521,15 @@ function setupUI() {
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return
     let k = key(e)
+    if (race.active) {
+      if (race.panel.open) return
+      if (k === 'Escape') {
+        race.leave()
+        return
+      }
+      if (!race.riding) return
+      if (k === 'KeyR' || k === 'KeyP' || k === 'Enter') return
+    }
     if (fall && k === 'KeyM' && !e.repeat) {
       $('sound').click()
       return
@@ -525,12 +586,12 @@ function setupUI() {
     }
   })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && mode === 'running') modal('pause')
+    if (document.hidden && mode === 'running' && !race.active) modal('pause')
     if (document.hidden && fall) sound.update(p, false)
   })
   window.addEventListener('blur', () => {
     release()
-    if (mode === 'running') modal('pause')
+    if (mode === 'running' && !race.active) modal('pause')
   })
 }
 const traces = []
@@ -572,13 +633,20 @@ function tick(now) {
     requestAnimationFrame(tick)
     return
   }
-  const dt = clamp((now - previous) * 0.001, 0, 0.1)
+  race.frame(now)
+  const dt = clamp((now - previous) * 0.001, 0, race.phase === 'running' ? 2 : 0.1)
   previous = now
+  const analog = tilt.read(now)
+  if ((overlay === 'settings' || race.panel.open) && tilt.state === 'on')
+    $('tiltDot').style.left = 50 + analog * 47 + '%'
   if (mode === 'running') {
     document.body.classList.toggle('clear', now - lastPointer > 2500)
     acc += dt
     let input = {
-      steer: +keys.has('ArrowRight') - keys.has('ArrowLeft'),
+      steer:
+        keys.has('ArrowRight') || keys.has('ArrowLeft')
+          ? +keys.has('ArrowRight') - keys.has('ArrowLeft')
+          : analog,
       brake: keys.has('ArrowDown'),
       tuck: keys.has('ArrowUp'),
       slide: keys.has('Space'),
@@ -599,16 +667,21 @@ function tick(now) {
         }[p.crash]
         $('result').textContent = ''
         sound.impact(p.v)
+        race.update(p, now, 'crash')
         acc = 0
         break
       }
       recordTracks()
       if (p.s >= length) {
-        setMode('finish')
-        modal('finish')
+        if (race.active) race.update(p, now, 'finish')
+        else {
+          setMode('finish')
+          modal('finish')
+        }
         break
       }
     }
+    race.update(p, now)
     hud()
     p.approach = setup.traffic ? upcoming(p.s, p.time).s - p.s : Infinity
     sound.update(p, mode === 'running')

@@ -257,7 +257,10 @@ export class Fall {
       const mid = where.p
       const across = side(where.t)
       const offset = dot(sub(add(boom, this.center), mid), across)
-      boom = shift(boom, across, clamp(offset, -1.4, 1.4) - offset)
+      // A car or rail can still throw the rider through the roadside brush.
+      // Ease off the road constraint before the tree line hides the descent.
+      const follow = smooth((dot(sub(this.center, mid), across) - 4.6) / 3.4)
+      boom = shift(boom, across, (clamp(offset, -1.4, 1.4) - offset) * (1 - follow))
     }
     let eye = shift(add(this.center, boom), up, above)
     const start = shift(initial.eye, this.F, t * (this.traffic ? -11 : this.speed * 0.84))

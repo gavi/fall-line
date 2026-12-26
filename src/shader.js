@@ -1,5 +1,22 @@
 // Shared shading functions. The small GLSL translation keeps WebGL2 fallback
 // visually matched to the native WebGPU path, including the depth comparison.
+// The same wind field bends both the visible foliage and its shadow.
+// Roots and the center of each branch spray stay fixed.
+const vegetation = `
+vec3 sway(vec3 p,vec3 a){
+ if(a.x<6.5||a.x>9.5){return p;}
+ float phase=dot(p.xz,vec2(.49,.28))+.12*p.y;
+ float t=params.cam.w;
+ float wind=sin(phase+t*1.72)*.62+sin(phase*2.26-t*2.3)*.28+.1*sin(phase*4.26+t*4.1);
+ float amount=.058*(1.-a.z)*(1.-a.z);
+ if(a.x<7.5||a.x>8.75){amount=.065*length(a.yz-vec2(.5));}
+ return p+vec3(-1.,.06,.35)*wind*amount;
+}
+float plantTile(float mat){
+ if(mat>8.25&&mat<8.75){return 8.;}
+ return floor(mat+.1)-2.;
+}
+`
 const common = `
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
@@ -70,7 +87,37 @@ vec3 atmosphere(vec3 dir){
  return sky;
 }
 float stripe(float d,float w,float aa){return 1.-smoothstep(max(.0,w-aa),w+aa,d);}
-vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,float foliageLod){
+// Reduce only the vegetation between a crash camera and the rider.
+// Keep its full shadow on the ground, including when it is out of view.
+vec4 foliage(vec3 pos,vec3 attr,float lod){
+ float mat=attr.x;
+ vec4 sampleColor=vec4(1.);
+ if(mat>6.5&&mat<10.5){
+  vec3 delta=pos-params.cam.xyz;
+  float viewDistance=length(delta);
+  float visibility=smoothstep(.38,1.37,viewDistance);
+  if(params.subject.w>.5){
+   vec3 subjectDir=params.subject.xyz-params.cam.xyz;
+   float t=dot(delta,subjectDir)/max(dot(subjectDir,subjectDir),.01);
+   float radius=length(delta-subjectDir*clamp(t,0.,1.));
+   float openView=smoothstep(.52,1.13,radius)+smoothstep(.99,1.08,t);
+   visibility*=min(1.,openView);
+  }
+  if(mat<9.5){
+   // Prevent the repeating texture sampler from bringing the bases of
+   // grass blades back over their tips or filling an edge-on spray.
+   float level=min(lod,log2(max(1.,viewDistance*2.8)));
+   sampleColor=tile(attr.yz,int(plantTile(mat)),level);
+   float edge=min(min(attr.y,1.-attr.y),attr.z);
+   visibility*=smoothstep(.012,.073,edge);
+   float cover=smoothstep(.11,.62,sampleColor.a);
+   sampleColor=vec4(sampleColor.rgb,cover);
+  }
+  sampleColor=vec4(sampleColor.rgb,sampleColor.a*visibility);
+ }
+ return sampleColor;
+}
+vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,vec4 leaves){
  vec3 delta=pos-params.cam.xyz;
  float distance=length(delta);
  vec3 dir=delta/distance;
@@ -140,19 +187,31 @@ vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,flo
   }
   if(mat>5.5){albedo=albedo*.62+vec3(.018,.036,.055);}
  }else if(mat>6.5&&mat<9.5){
-  vec4 mask=tile(attr.yz,int(mat+.1)-2,foliageLod);
-  if(mask.a<.32){discard;}
-  albedo=mask.rgb*mix(vec3(1.),vec3(1.20,1.06,.87),1.-smoothstep(.01,.1,abs(mat-8.)))*color*(.75+.38*mask.a);
-  float grass=1.-smoothstep(.01,.15,abs(mat-8.));
-  occlusion=.38+.73*(1.-attr.z);
-  float lightFacing=pow(max(dot(dir,sun),0.),3.);
-  back=(.225+.69*grass)*(.24+.76*shadow)*(.17+.83*lightFacing)*pow(max(0.,1.-attr.z),1.3)*(.29+mask.g);
-  back*=.6+1.1*mask.g;
-  float canopy=fbm(pos.xz*.8+vec2(0.,pos.y*.73));
-  occlusion*=.47+.83*canopy;
-  N=normalize(vec3(.25*N.x,.35+.36*(1.-attr.z),.46*N.z));
+  float grass=1.-smoothstep(.01,.25,abs(mat-8.));
+  float herb=1.-smoothstep(.01,.25,abs(mat-8.5));
+  float stalk=grass+herb;
+  float tip=1.-attr.z;
+  float clump=fbm(pos.xz*1.26+vec2(.28,.81)*pos.y);
+  vec3 tint=mix(vec3(.84,.96,1.04),vec3(1.14,1.08,.84),smoothstep(.21,.78,clump));
+  albedo=leaves.rgb*color*mix(tint,vec3(1.06,1.,.94),stalk);
+  occlusion=(.64+.54*clump)*mix(.78+.22*tip,.37+.76*tip,stalk);
+  vec3 leafN=normalize(normIn+vec3(.13,.63,.04));
+  vec3 grassN=normalize(vec3(.25*N.x,.56+.34*tip,.28*N.z));
+  N=mix(leafN,grassN,stalk);
+  float glow=pow(max(dot(dir,sun),0.),3.);
+  float transmission=(.14+.86*glow)*(.12+.88*shadow);
+  back=transmission*mix(.36,.51,grass)*(.04+leaves.g*leaves.g)*mix(.72,tip,stalk);
+  back+=.26*herb*max(leaves.r-leaves.g,0.);
  }else if(mat>9.5&&mat<10.5){
-  albedo*=.43+1.09*tile(pos.xy*vec2(2.,.29)+vec2(pos.z),1,farLod).r;
+  vec2 grain=attr.yz*vec2(38.,5.6);
+  grain.x+=3.1*noise(grain*.16)+.84*noise(grain*.61);
+  float groove=fbm(grain);
+  float rind=tile(grain*.074,1,farLod+.5).r;
+  float fissure=smoothstep(.26,.54,groove);
+  float fleck=fbm(pos.xz*16.+vec2(1.3,7.)*pos.y);
+  albedo*=.19+.42*rind+.35*groove+.33*fissure+.29*fleck;
+  albedo=mix(albedo,vec3(.43,.449,.274),.58*smoothstep(.63,.82,fleck));
+  N=normalize(N+.43*(groove-.5)*vec3(1.,.27,-.86)+.41*(rind-.43)*vec3(-.3,.66,.87));
  }else if(mat>11.5){
   vec2 uv=attr.yz;
   vec2 p=vec2(uv.x*1.44,(uv.y-.654)*.735);
@@ -263,7 +322,7 @@ function wg(src) {
 export const wgsl =
   `
 struct Scene {
- view: mat4x4f, light:mat4x4f, cam:vec4f, R:vec4f, U:vec4f, F:vec4f, sun:vec4f, board:vec4f, palm:vec4f, car:vec4f
+ view: mat4x4f, light:mat4x4f, cam:vec4f, R:vec4f, U:vec4f, F:vec4f, sun:vec4f, board:vec4f, palm:vec4f, car:vec4f, subject:vec4f
 }
 @group(0) @binding(0) var<uniform> params:Scene;
 @group(0) @binding(1) var shadowTex:texture_depth_2d;
@@ -273,6 +332,9 @@ struct Scene {
 @group(0) @binding(5) var skyMap:texture_2d<f32>;
 fn tile(p:vec2f,i:i32,m:f32)->vec4f{return textureSampleLevel(tiles,linearSamp,p,i,m);}
 fn panorama(p:vec2f)->vec3f{return textureSampleLevel(skyMap,linearSamp,p,0.).rgb;}
+` +
+  wg(vegetation) +
+  `
 struct Vertex {
  @location(0) p:vec3f, @location(1) n:vec3f, @location(2) c:vec3f, @location(3) a:vec3f
 }
@@ -281,15 +343,16 @@ struct Varying {
 }
 struct DepthVertex { @builtin(position) clip:vec4f, @location(0) a:vec3f }
 @vertex fn vsShadow(v:Vertex)->DepthVertex {
- return DepthVertex(params.light*vec4f(v.p,1.),v.a);
+ return DepthVertex(params.light*vec4f(sway(v.p,v.a),1.),v.a);
 }
 @fragment fn fsShadow(v:DepthVertex){
  if(v.a.x>6.5&&v.a.x<9.5){
-  if(tile(v.a.yz,i32(v.a.x+.1)-2,1.2).a<.48){discard;}
+  if(tile(v.a.yz,i32(plantTile(v.a.x)),2.).a<.37){discard;}
  }
 }
 @vertex fn vs(v:Vertex)->Varying {
- return Varying(params.view*vec4f(v.p,1.),v.p,v.n,v.c,v.a);
+ let pos=sway(v.p,v.a);
+ return Varying(params.view*vec4f(pos,1.),pos,v.n,v.c,v.a);
 }
 @vertex fn vsSky(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
  return vec4f(f32((i<<1u)&2u)*2.-1., f32(i&2u)*2.-1.,1.,1.);
@@ -305,7 +368,9 @@ fn screen(p:vec4f)->vec2f {
  let ray=normalize(params.F.xyz+params.R.xyz*uv.x+params.U.xyz*uv.y);
  return vec4f(finishColor(atmosphere(ray),uv).rgb,14.);
 }
-@fragment fn fs(v:Varying)->@location(0) vec4f {
+// Encode cutout coverage in the four MSAA samples. Alpha stores log depth.
+struct SurfaceOut { @location(0) color:vec4f, @builtin(sample_mask) mask:u32 }
+@fragment fn fs(v:Varying)->SurfaceOut {
  let p=(params.light*vec4f(v.p,1.)).xyz;
  let uv=p.xy*vec2f(.5,-.5)+vec2f(.5);
  let bias=.00024+.00073*(1.-abs(dot(v.n,params.sun.xyz)));
@@ -315,17 +380,22 @@ fn screen(p:vec4f)->vec2f {
  let shadow=mix(s,1.,smoothstep(.87,.995,max(abs(p.x),abs(p.y))));
  let wd=fwidth(v.a.yz);
  if(v.p.y < 0.){discard;}
- let c=surface(v.p,v.n,v.c,v.a,min(.12,wd.x),shadow,max(0.,log2(max(.001,max(wd.x,wd.y))*820.)));
- return vec4f(finishColor(c,screen(v.clip)).rgb,log2(1.+distance(v.p,params.cam.xyz)));
+ let leaves=foliage(v.p,v.a,max(0.,log2(max(.001,max(wd.x,wd.y))*660.)));
+ let count=u32(leaves.a*4.+.5);
+ if(count==0u){discard;}
+ let c=surface(v.p,v.n,v.c,v.a,min(.12,wd.x),shadow,leaves);
+ let coverage=array<u32,5>(0u,1u,9u,13u,15u);
+ return SurfaceOut(vec4f(finishColor(c,screen(v.clip)).rgb,log2(1.+distance(v.p,params.cam.xyz))),coverage[count]);
 }
 `
-const header = `#version 300 es
+const header =
+  `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
 layout(std140) uniform Scene {
- mat4 view; mat4 light; vec4 cam; vec4 R; vec4 U; vec4 F; vec4 sun; vec4 board; vec4 palm; vec4 car;
+ mat4 view; mat4 light; vec4 cam; vec4 R; vec4 U; vec4 F; vec4 sun; vec4 board; vec4 palm; vec4 car; vec4 subject;
 }params;
-`
+` + vegetation
 export const glsl = ['shadow', 'main', 'sky'].map((name, i) => [
   header +
     `
@@ -333,8 +403,8 @@ export const glsl = ['shadow', 'main', 'sky'].map((name, i) => [
  out vec3 p,n,c,a;
  void main(){` +
     [
-      'gl_Position=params.light*vec4(pos,1.);a=attr;',
-      'gl_Position=params.view*vec4(pos,1.);p=pos;n=nor;c=color;a=attr;',
+      'gl_Position=params.light*vec4(sway(pos,attr),1.);a=attr;',
+      'p=sway(pos,attr);gl_Position=params.view*vec4(p,1.);n=nor;c=color;a=attr;',
       'gl_Position=vec4(float((gl_VertexID<<1)&2)*2.-1.,float(gl_VertexID&2)*2.-1.,1.,1.);',
     ][i] +
     '}',
@@ -359,12 +429,14 @@ export const glsl = ['shadow', 'main', 'sky'].map((name, i) => [
  void main(){
  vec2 coord=2.*gl_FragCoord.xy/vec2(params.R.w,params.U.w)-1.;` +
     [
-      'if(a.x>6.5&&a.x<9.5&&tile(a.yz,int(a.x+.1)-2,1.2).a<.48)discard;',
+      'if(a.x>6.5&&a.x<9.5&&tile(a.yz,int(plantTile(a.x)),2.).a<.37)discard;',
       `vec3 q=(params.light*vec4(p,1.)).xyz;
  float bias=.00024+.00073*(1.-abs(dot(n,params.sun.xyz)));
  float s=texture(tex,q*.5+vec3(.5,.5,.5-bias));
  float shadow=mix(s,1.,smoothstep(.87,.995,max(abs(q.x),abs(q.y))));
- vec2 wd=fwidth(a.yz);if(p.y<0.)discard;frag=finishColor(surface(p,n,c,a,min(.12,wd.x),shadow,max(0.,log2(max(.001,max(wd.x,wd.y))*820.))),coord);`,
+ vec2 wd=fwidth(a.yz);if(p.y<0.)discard;vec4 leaves=foliage(p,a,max(0.,log2(max(.001,max(wd.x,wd.y))*660.)));
+ if(leaves.a<.46)discard;
+ frag=finishColor(surface(p,n,c,a,min(.12,wd.x),shadow,leaves),coord);`,
       'frag=finishColor(atmosphere(normalize(params.F.xyz+params.R.xyz*coord.x+params.U.xyz*coord.y)),coord);',
     ][i] +
     '}',

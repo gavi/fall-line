@@ -1,3 +1,4 @@
+import { tree, bush, grasses } from './vegetation.js'
 import {
   Mesh,
   clamp,
@@ -25,82 +26,6 @@ import { road, width, length, gates } from './road.js'
 const pick = (list, r) => list[floor(list.length * r())]
 const stone = [0x967161, 0xd99d6e, 0xb57e56, 0xbc8157, 0x935c47, 0xdeaa79, 0xb57455]
 const grass = [0xd7993d, 0xd4a445, 0xeba74b, 0xeeb64d, 0xd8943b, 0xedb754, 0xe0ac4a]
-// Angled, intersecting leaf sprays surround a branching three-dimensional trunk.
-function fan(m, base, w, h, r, id, count, shade = 1) {
-  let a = r() * 3.14
-  for (let i = 0; i < count; i++) {
-    a += 3.14 / count
-    let x = mul(side(a), w * (0.42 + 0.17 * r())),
-      y = shift(shift(base, up, h * (0.85 + r() * 0.37)), forward(a), h * (r() - 0.5) * 0.72)
-    let v = shade * (0.85 + r() * 0.28)
-    m.quad(sub(base, x), add(base, x), add(y, x), sub(y, x), [v, v, v], [0, 1], [1, 1], [1, 0], [0, 0], id)
-  }
-}
-function bush(m, p, h, r) {
-  fan(m, shift(p, up, -0.18 * h), h * 3.6, h * 1.72, r, 9, 3, 0.78 + r() * 0.44)
-}
-function tree(m, p, h, r, type) {
-  const k = h / 8,
-    at = (x, y, z) => add(p, mul([x, y, z], k))
-  const bark = pick([0x735d48, 0x8a6c4b, 0x68543b], r)
-  const aspect = type ? 0.77 : 1.13
-  const lean = (r() - 0.55) * 2 + 0.18
-  // Kinks and taper carry through the forks. The ends disappear inside
-  // intersecting sprays instead of stopping at the edge of a crown.
-  m.mat = 10
-  const limb = (a, b, start, end, count) => {
-    let prev = a,
-      rad = start
-    for (let i = 1; i <= count; i++) {
-      const t = i / count
-      let q =
-        i === count
-          ? b
-          : add(lerp(a, b, t), mul([r() - 0.5, r() - 0.5, r() - 0.5], k * (start * 1.5 + 0.14)))
-      const next = (1 - t) * start + t * end
-      m.tube(shift(prev, norm(sub(prev, q)), rad * 0.38 * k), q, rad * k, next * k, bark, 5)
-      rad = next
-      prev = q
-    }
-  }
-  let root = at(0, -2, 0),
-    fork = at(lean * 0.37, 1.52, 0.21),
-    peak = at(lean * 0.96, 3.7, -0.21)
-  limb(root, fork, 0.39, 0.235, 4)
-  limb(fork, peak, 0.247, 0.107, 4)
-  let rot = r() * 6.28
-  for (let j = 0; j < 7; j++) {
-    let t = rot + j * 2.4 + 0.43 * r(),
-      radius = aspect * (1.73 + 1.48 * r()) * (1.25 - 0.105 * j)
-    let x = cos(t) * radius + lean,
-      z = sin(t) * radius,
-      y = 2.95 + j * 0.44 + 1.37 * r()
-    let a = lerp(fork, peak, 0.125 * j),
-      b = at(x * 0.62, y - 0.64 - r() * 0.71, z * 0.63)
-    limb(a, b, 0.142 - 0.01 * j, 0.073, 3)
-    for (let i = 0; i < 3; i++) {
-      const phi = t + i * 2.21,
-        off = 0.67 + r() * 0.68
-      let end = at(x + off * cos(phi), y + 1.35 * r(), z + off * sin(phi))
-      let elbow = shift(lerp(b, end, 0.52), side(phi), 0.27 * k)
-      limb(b, elbow, 0.067, 0.041, 2)
-      limb(elbow, end, 0.045, 0.013, 2)
-      let size = 0.69 + r() * 0.59
-      fan(
-        m,
-        shift(end, up, -1.02 * size * k),
-        k * size * (2.45 + r() * 0.9),
-        k * size * (2.43 + r() * 0.93),
-        r,
-        7,
-        2,
-        0.77 + 0.3 * r(),
-      )
-      if (i !== 1) fan(m, shift(elbow, up, -0.34 * k), k * 1.87, k * 1.54, r, 7, 1, 0.97)
-    }
-  }
-  m.mat = 0
-}
 function power(m, s) {
   let r = road(s),
     o = r.at(-5.52),
@@ -143,8 +68,7 @@ function warning(m, s, dir, small = false) {
   } else {
     m.box(o, mul(x, 0.33), mul(u, h), mul(z, 0.027), 0xffb914)
     let v = (a, b) => P(a * dir, b, 0.036)
-    for (let k of [-1, 1])
-      m.quad(v(-0.275, 0.423 * k), v(-0.027, 0.423 * k), v(0.3, 0), v(0.04, 0), 0x202329)
+    for (let k of [-1, 1]) m.quad(v(-0.275, 0.423 * k), v(-0.027, 0.423 * k), v(0.3, 0), v(0.04, 0), 0x202329)
   }
 }
 export const chunkSize = 48
@@ -210,12 +134,20 @@ export function section(index) {
       m.box(a.at(-4.73, 0.86), mul(a.R, 0.07), mul(up, 0.04), mul(a.F, 0.061), 0xffac19)
     }
     for (let d of [-1, 1]) {
+      // Low broken margins, wind-combed patches of oats and occasional blooms.
+      const patch = 0.5 + 0.26 * sin(s * 0.43 + d) + 0.23 * sin(s * 1.07 - d)
+      const bloom = sin(s * 0.33 + d) + 0.55 * sin(s * 0.73 - d)
       for (let j = 0; j < 12; j++) {
-        let b = road(s + r()),
-          x = 4.25 + r() * 2.2,
-          o = b.at(x * d, -0.086 + (x > 5.7 ? (x - 5.7) * (d === 1 ? -0.29 : 0.32) : 0))
-        let h = (0.18 + 0.64 * r()) * clamp((x - 4.22) * 1.8, 0.19, 1.32)
-        fan(m, o, 0.32 + h * 1.47, h, r, 8, 2, 0.81 + r() * 0.45)
+        const b = road(s + r())
+        const x = 4.36 + r() * 2
+        const o = b.at(x * d, -0.092 + max(0, x - 5.71) * (d === 1 ? -0.48 : 0.32))
+        const h = (0.29 + 0.51 * r()) * (0.64 + patch * 0.68) * clamp((x - 4.24) * 1.41, 0.28, 1.18)
+        grasses(m, o, 0.28 + h * 1.44, h, r, 0.84 + r() * 0.32)
+      }
+      if (bloom > 0.64) {
+        const x = 4.63 + 0.58 * r()
+        const o = road(s + r()).at(x * d, -0.083)
+        grasses(m, o, 1.04, 0.56 + r() * 0.31, r, 1, 2, true)
       }
       m.mat = 4
       if (r() < 0.53)
@@ -231,7 +163,10 @@ export function section(index) {
           r,
         )
       m.mat = 0
-      if (r() < 0.144) bush(m, a.at(d * (5.53 + r() * 0.76), 0.02), 0.24 + r() * 0.58, r)
+      if (r() < 0.13) {
+        const x = 5.51 + r() * 0.77
+        bush(m, a.at(d * x, -0.085 + max(0, x - 5.71) * (d === 1 ? -0.48 : 0.32)), 0.26 + r() * 0.63, r)
+      }
     }
     if (s % 47 === -26 || s % 47 === 21) power(m, s)
     if (s === 3 || s === 31 || s === 37 || s === 77 || s === 89 || (s > 150 && s % 103 === 18)) {
@@ -295,7 +230,7 @@ export function section(index) {
           if (d > 0 && (j === 2 || j === 3 || j === 4)) continue
           let o = lerp(lerp(a[j - 1], b[j - 1], u), lerp(a[j], b[j], u), r())
           if (r() > 0.29)
-            fan(m, shift(o, up, -0.17), 1.1 + r(), 0.53 + r() * 0.55, r, 8, 1, 0.91 + r() * 0.29)
+            grasses(m, shift(o, up, -0.17), 1.1 + r(), 0.53 + r() * 0.55, r, 0.91 + r() * 0.29, 1)
           if (r() < 0.12) bush(m, o, 0.48 + r() * 0.89, r)
         }
       }
@@ -354,14 +289,7 @@ export function hills() {
   m.tube(loc(62), loc(63), 4.8, 4.8, 0x283341, 16)
   m.tube(loc(63), loc(68), 3, 3, 0xffdb69, 12)
   for (let j = 0; j < 8; j++)
-    m.tube(
-      shift(loc(63), side(0.7854 * j), 3),
-      shift(loc(68), side(0.7854 * j), 3),
-      0.22,
-      0.22,
-      0x303646,
-      5,
-    )
+    m.tube(shift(loc(63), side(0.7854 * j), 3), shift(loc(68), side(0.7854 * j), 3), 0.22, 0.22, 0x303646, 5)
   m.tube(loc(68), loc(72), 4.3, 0.33, 0xc92e1b, 14)
   for (let j = 0; j < 3; j++) {
     let last

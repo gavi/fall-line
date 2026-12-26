@@ -1,4 +1,4 @@
-// Source scans are CC0 from Poly Haven. The branch and grass masks are
+// Source scans are CC0 from Poly Haven. The leaf and grass masks are
 // generated at load time and used by both the color and shadow passes.
 import asphalt from './assets/asphalt_02_Diffuse.jpg'
 import rock from './assets/rock_face_03_Diffuse.jpg'
@@ -14,79 +14,156 @@ function sheet(w, h = w) {
   canvas.height = h
   return canvas.getContext('2d', { willReadFrequently: true })
 }
+// A spray is centered on a real 3D branch tip. Its texture only contains
+// leaflets and the fine stems within each cluster, never a second trunk.
+function pigment(c, light) {
+  return 'rgb(' + c.map((v) => Math.round(v * light)).join(',') + ')'
+}
+function leaf(g, x, y, a, l, w, color, light) {
+  const dx = l * cos(a),
+    dy = l * sin(a)
+  const nx = w * sin(a),
+    ny = -w * cos(a)
+  g.fillStyle = pigment(color, light)
+  g.beginPath()
+  g.moveTo(x, y)
+  g.quadraticCurveTo(x + 0.38 * dx + nx, y + 0.38 * dy + ny, x + dx, y + dy)
+  g.quadraticCurveTo(x + 0.62 * dx - nx * 0.77, y + 0.62 * dy - ny * 0.77, x, y)
+  g.fill()
+}
 function crown(seed, shrub = false) {
   const g = sheet(1024),
-    rng = random(seed)
-  function twig(x, y, a, len, depth) {
-    let u = x + sin(a) * len,
-      v = y - cos(a) * len
-    g.lineWidth = 0.9 + len * (shrub ? 0.042 : 0.034)
-    g.strokeStyle = '#352a20'
-    g.beginPath()
-    g.moveTo(x, y)
-    g.lineTo(u, v)
-    g.stroke()
-    if (depth) {
-      for (let d of [-1, 1])
-        twig(u, v, a + d * (0.15 + 0.68 * rng()), len * (0.55 + 0.28 * rng()), depth - 1)
-      if (depth < 4 && rng() > 0.38) twig(u, v, a + rng() - 0.5, len * 0.77, depth - 1)
-    } else {
-      let light = Math.min(1, 0.14 + rng() * 0.46 + (880 - v) * 0.00051)
-      const radius = 25 + 47 * rng()
-      for (let j = 0; j < 43; j++) {
-        let f = rng() * 6.283,
-          r = radius * Math.sqrt(rng()),
-          q = light * (0.44 + rng() * 0.66),
-          size = 3.7 + rng() * 6.6
-        g.fillStyle =
-          'rgb(' +
-          [Math.round(133 * q + 14), Math.round(140 * q + 11), Math.round(65 * q + 9)].join(',') +
-          ')'
+    r = random(seed)
+  const palettes = shrub
+    ? [
+        [120, 145, 93],
+        [144, 153, 96],
+        [121, 148, 114],
+      ]
+    : [
+        [122, 148, 75],
+        [148, 157, 76],
+        [100, 134, 74],
+      ]
+  // Irregular sprays of paired leaves around a few overlapping growing tips.
+  const centers = []
+  for (let i = 0; i < 19; i++) {
+    const a = i * 2.4
+    const s = i < 5 ? 140 * r() : 225 + 123 * r()
+    centers.push([512 + s * cos(a), 510 + s * sin(a), a, 72 + r() * 61])
+  }
+  for (let layer = 0; layer < 3; layer++) {
+    for (const [u, v, a, size] of centers) {
+      const count = layer === 0 ? 14 : 8
+      const c = palettes[Math.floor(r() * 3)]
+      const light = (0.44 + 0.21 * layer + 0.23 * r()) * (1.14 - v * 0.00036)
+      for (let j = 0; j < count; j++) {
+        const q = a + r() * 6.283,
+          len = size * (0.47 + 0.53 * r())
+        const x = u + cos(q) * len * (layer === 0 ? 0.78 : 0.65),
+          y = v + sin(q) * len * (layer === 0 ? 0.78 : 0.65)
+        const phi = q + (r() - 0.5) * 1.75,
+          dx = cos(phi),
+          dy = sin(phi)
+        const L = 25 + 24 * r()
+        g.strokeStyle = pigment([99, 95, 51], light)
+        g.lineWidth = 1.6
         g.beginPath()
-        g.ellipse(u + sin(f) * r, v + cos(f) * r * 0.79, size, size * 0.44, f * 0.6, 0, 6.283)
-        g.fill()
+        g.moveTo(x - dx * L, y - dy * L)
+        g.quadraticCurveTo(x - dy * 8, y + dx * 8, x + dx * L, y + dy * L)
+        g.stroke()
+        for (let k = -5; k <= 5; k++) {
+          const s = k / 5,
+            dir = k % 2 ? 1 : -1
+          const b = phi + dir * (0.65 + 0.52 * r()) - 0.27
+          const l = (shrub ? 15 : 18) * (0.58 + 0.86 * r()) * (1 - 0.21 * s)
+          leaf(
+            g,
+            x + s * dx * L - dy * (1 - s * s) * 4,
+            y + s * dy * L + dx * (1 - s * s) * 4,
+            b,
+            l,
+            l * (shrub ? 0.41 : 0.56),
+            c,
+            light * (0.74 + r() * 0.51),
+          )
+        }
       }
     }
   }
-  for (let i = 0; i < 6; i++) twig(516, 970, (i / 7 - 0.5) * (shrub ? 2.54 : 2.17), 168 + rng() * 67, 5)
-  // A ragged, softly tapered boundary prevents hard cutoffs at the card edges.
-  g.globalCompositeOperation = 'destination-in'
-  let mask = g.createRadialGradient(512, 526, 308, 512, 526, 508)
-  mask.addColorStop(0, 'white')
-  mask.addColorStop(1, 'transparent')
-  g.fillStyle = mask
-  g.fillRect(0, 0, 1024, 1024)
   return g.canvas
 }
-function grasses() {
+function grasses(flowers = false) {
   const g = sheet(1024),
-    rng = random(5667)
-  for (let i = 0; i < 540; i++) {
-    let x = 200 + 624 * rng(),
-      u = x + (rng() - 0.5) * 365,
-      h = (100 + 820 * rng() ** 2) * (1 - 0.6 * Math.abs((x - 512) / 350)),
-      y = 1023 - h
-    let c = 0.55 + rng() * 0.64,
-      w = 2 + rng() * 7
-    let grad = g.createLinearGradient(0, 1024, 0, y)
-    grad.addColorStop(0, '#52402a')
-    grad.addColorStop(1, 'rgb(' + [205 * c, 175 * c, 111 * c].map(Math.round).join(',') + ')')
-    g.fillStyle = grad
+    r = random(flowers ? 1091 : 5667)
+  const stem = (x, y, u, v, b, w, col) => {
+    g.fillStyle = col
     g.beginPath()
-    g.moveTo(x - w, 1024)
-    g.quadraticCurveTo(x - w, 1024 - h * 0.86, u, y)
-    g.quadraticCurveTo(x + w, 1024 - h * 0.86, x + w, 1024)
+    g.moveTo(x - w, y)
+    g.quadraticCurveTo(b - w, v + (y - v) * 0.38, u, v)
+    g.quadraticCurveTo(b + w, v + (y - v) * 0.38, x + w, y)
     g.fill()
-    if (h > 440 && rng() > 0.5) {
-      g.save()
-      g.translate(u, y)
-      g.rotate(Math.atan2((u - x) * 2.2, h))
-      for (let j = 0; j < 12; j++) {
+  }
+  // The dark, wider blades at the base thin out into arching straw.
+  for (let i = 0; i < (flowers ? 220 : 580); i++) {
+    const root = 245 + r() * 534
+    const base = 1 - (0.64 * Math.abs(root - 512)) / 302
+    const h = (78 + (flowers ? 470 : 735) * r() ** 2.5) * base
+    const x = root + ((root - 512) * 0.46 + (r() - 0.45) * 344) * (0.45 + (0.65 * h) / 745)
+    const v = 1026 - h
+    const col = flowers ? [117, 152, 78] : [223, 184, 109]
+    const c = 0.59 + 0.49 * r() + 0.1 * base
+    const grad = g.createLinearGradient(0, 1024, 0, v)
+    grad.addColorStop(0, flowers ? '#435535' : '#71532d')
+    grad.addColorStop(0.6, pigment(col, c * 0.86))
+    grad.addColorStop(1, pigment(col, c * 1.12))
+    stem(root, 1027, x, v, root + (x - root) * 0.24, 1.4 + r() * 5.2, grad)
+  }
+  // Individual seed heads and poppy petals give close silhouettes a finer edge.
+  for (let i = 0; i < (flowers ? 20 : 94); i++) {
+    const root = 235 + r() * 544
+    const h = (400 + r() * 482) * (1 - (0.34 * Math.abs(root - 512)) / 294)
+    const x = root + (root - 512) * 0.23 + (r() - 0.38) * 238,
+      y = 1026 - h
+    const a = Math.atan2(-h, (x - root) * 1.4)
+    const light = 0.73 + 0.47 * r()
+    const col = flowers ? [137, 161, 78] : [223, 193, 124]
+    stem(root, 1025, x, y, root + (x - root) * 0.28, flowers ? 4.8 : 2.4, pigment(col, light))
+    if (flowers) {
+      for (let k = 0; k < 5; k++) {
+        const f = k / 8
+        leaf(g, x + (root - x) * f, y + f * h, a + (k % 2 ? 1 : -1) * 0.74, 50 + r() * 39, 13, col, light)
+      }
+      const white = i % 5 === 1
+      const petals = white ? [245, 238, 199] : [254, 122 + 36 * r(), 24]
+      const rad = white ? 17 : 25 + 17 * r()
+      for (let j = 0; j < 5; j++) {
+        const phi = j * 1.26
+        g.fillStyle = pigment(petals, 0.78 + 0.34 * r())
         g.beginPath()
-        g.ellipse(j % 2 ? 5 : -5, -j * 5, 3, 13, j % 2 ? 0.45 : -0.45, 0, 6.28)
+        g.ellipse(x + rad * 0.48 * cos(phi), y + rad * 0.34 * sin(phi), rad * 0.6, rad * 0.51, phi, 0, 6.283)
         g.fill()
       }
-      g.restore()
+      g.fillStyle = '#ffce34'
+      g.beginPath()
+      g.arc(x, y, rad * 0.22, 0, 6.283)
+      g.fill()
+    } else {
+      const len = 37 + r() * 84
+      for (let j = 0; j < 14; j++) {
+        const s = j / 14
+        const dir = j % 2 ? 1 : -1
+        leaf(
+          g,
+          x + s * len * cos(a),
+          y + s * len * sin(a),
+          a + dir * (0.47 - 0.27 * s),
+          len * (0.275 - 0.1 * s),
+          4.9 - 1.9 * s,
+          col,
+          light * (0.91 + 0.28 * r()),
+        )
+      }
     }
   }
   return g.canvas
@@ -101,7 +178,7 @@ export async function images() {
     }),
   )
   const panorama = files.pop()
-  return { panorama, tiles: [...files, crown(933), grasses(), crown(456, true)] }
+  return { panorama, tiles: [...files, crown(933), grasses(), crown(456, true), grasses(true)] }
 }
 export function gpuImages(d, { panorama, tiles }) {
   function texture(list, levels) {

@@ -29,6 +29,12 @@ const notices =
     '@fontsource/barlow-condensed/LICENSE',
     '@fontsource-variable/inter/LICENSE',
     'gl-matrix/LICENSE.md',
+    'peerjs/LICENSE',
+    'eventemitter3/LICENSE',
+    'peerjs-js-binarypack/LICENSE',
+    '@msgpack/msgpack/LICENSE',
+    'sdp/LICENSE',
+    'webrtc-adapter/LICENSE.md',
   ]
     .map((path) => path + '\n' + read('node_modules/' + path, 'utf8'))
     .join('\n\n')

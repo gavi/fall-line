@@ -30,7 +30,24 @@ To see the cliff fall immediately, hold **→** from the start. Watch the drop c
 | R | Restart the descent |
 | F | Toggle fullscreen where supported |
 
-Touch controls appear during a run on small screens and touch devices. Hold more than one button to combine inputs. Settings and personal bests use browser storage when available. The timer runs on simulation time, so backgrounding the page pauses the ride.
+Touch controls appear during a run on small screens and touch devices. Hold more than one button to combine inputs. Settings and personal bests use browser storage when available. Solo rides pause when you switch away from the page.
+
+### Tilt steering on a phone
+
+Open the [HTTPS game](https://gavi.github.io/fall-line/) on your phone. In **Ride settings** or the race lobby, switch **Tilt steering** to **On** and allow motion access if asked. Hold the phone still in a comfortable position until the yellow dot appears. Lower the left or right edge to carve. Tap **Recenter** to change your neutral position. After rotating the screen, hold still briefly while the game recalibrates.
+
+The arrows override tilt while held. You can still tuck, brake and slide by touch. Tilt is off on each new page load. Raw sensor readings stay on your device. If motion access is missing or denied, the touch controls keep working.
+
+### Race a friend
+
+1. Choose **Race a friend** and **Create room**. Send the invite link or eight-character code to one friend. Keep the room open.
+2. Your friend opens the link and taps **Join**, or enters the code in **Race a friend**.
+3. Both riders tap **Ready to race**. Stay in the game during the countdown and descent. You wear white, your rival wears orange, and the distance between you appears above the road.
+4. Finish first or stay on the road when your rival crashes. Tap **Rematch** on both screens to swap lanes and race again. **Leave race** or **Esc** exits the room.
+
+Races use the same handling and traffic settings for both riders. You can pass through each other. A race cannot be paused and does not change your solo records. Leaving restores your solo settings.
+
+Creating or joining a room uses [PeerJS Cloud](https://peerjs.com/client/getting-started) to connect over WebRTC. Only share the invite with someone you trust. A peer connection can reveal your IP address to the other rider. The game exchanges rider positions, poses, timing and race events. There is no account, camera or microphone. Some networks block peer connections. Solo mode works offline with the downloaded HTML.
 
 ## Handling
 
@@ -53,7 +70,7 @@ The rider leaves the road with the current velocity and posture. The solver adva
 
 ## Develop
 
-Use Node.js 22 or newer. Run `npm ci` and `npm run build` to regenerate the standalone HTML, then `npm start` to serve it. Set the PORT environment variable to choose a different local port. Run `npm test` for the handling, geometry and audio checks.
+Use Node.js 22 or newer. Run `npm ci` and `npm run build` to regenerate the standalone HTML, then `npm start` to serve it. Set the PORT environment variable to choose a different local port. Run `npm test` for the handling, geometry, audio, tilt and race checks.
 
 GitHub Actions tests and builds each pull request. A successful build on `main` publishes `dist/` to GitHub Pages. The game and all its assets fit in `dist/index.html`. The separate cover image is for link previews.
 
@@ -66,6 +83,9 @@ GitHub Actions tests and builds each pull request. A successful build on `main` 
 | src/traffic.js | Vehicle geometry, position and collision checks |
 | src/road.js | Centerline, grade, banking and turn data |
 | src/world.js, src/mesh.js | Procedural coastal scenery and mesh construction |
+| src/vegetation.js | Coastal trees, branching, leaf clusters, scrub, grasses and wildflowers |
+| src/race.js | Invite rooms, synchronized countdown, remote rider interpolation and results |
+| src/tilt.js | Motion permission, screen orientation, calibration and steering input |
 | src/pose.js | Shared dimensions, stance and two-bone inverse kinematics |
 | src/rider.js | Rider geometry, clothing, pose transition, deck and wheels |
 | src/renderer.js, src/shader.js | Native WebGPU pipelines, WGSL shading and WebGL 2 fallback |
@@ -75,7 +95,7 @@ GitHub Actions tests and builds each pull request. A successful build on `main` 
 | src/audio.js | Stereo wind, wheel and slide noise, traffic, impacts and splashes |
 | src/index.html, src/ui.css | Responsive interface and controls |
 
-WebGPU renders filtered directional shadows and a four-sample HDR scene. Two reduced-resolution passes extract highlights and scatter sunlight through gaps in the trees. The final pass applies contact shading from the depth field, peripheral blur, bloom and highlight compression. WebGL 2 uses simpler lighting effects at standard dynamic range. The optional `?gl2` query forces the fallback for testing. The build embeds gl-matrix, Barlow, Barlow Condensed, Inter and their license notices in the HTML.
+WebGPU renders filtered directional shadows and a four-sample HDR scene. Two reduced-resolution passes extract highlights and scatter sunlight through gaps in the trees. The final pass applies contact shading from the depth field, peripheral blur, bloom and highlight compression. WebGL 2 uses simpler lighting effects at standard dynamic range. The optional `?gl2` query forces the fallback for testing. The build embeds gl-matrix, PeerJS and its dependencies, Barlow, Barlow Condensed, Inter and their license notices in the HTML.
 
 ## Materials
 

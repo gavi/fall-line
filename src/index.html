@@ -3,9 +3,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Fall Line · Pacific Ridge</title>
-<meta name="description" content="A 2.4 km downhill longboarding game in WebGPU. An Astra 6.3 take on Brandon Galang’s original idea.">
+<meta name="description" content="Ride solo or race a friend down 2.4 km of coastal road in WebGPU. An Astra 6.3 take on Brandon Galang’s original idea.">
 <meta property="og:title" content="Fall Line · Pacific Ridge">
-<meta property="og:description" content="Tuck, carve and slide down a cliffside road in your browser. An Astra 6.3 take on Brandon Galang’s original idea.">
+<meta property="og:description" content="Ride solo or race a friend down a cliffside road in your browser. An Astra 6.3 take on Brandon Galang’s original idea.">
 <meta property="og:image" content="https://gavi.github.io/fall-line/cover.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <style>/*css*/</style>
@@ -55,7 +55,8 @@
 <div id="title">
   <div class="location">Pacific Ridge<span> · </span>California</div>
   <h1>Fall Line</h1>
-  <button id="start" aria-label="Start ride">Start ride <span class="keycap">Space</span><svg class="i"><use href="#arrow"/></svg></button>
+  <div id="rideModes"><button id="start" aria-label="Start ride">Start ride <span class="keycap">Space</span><svg class="i"><use href="#arrow"/></svg></button>
+  <button id="versus"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3.3"/><path d="M2 20v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 4a3.3 3.3 0 0 1 0 6.4M18 13a5.5 5.5 0 0 1 4 5v2"/></svg>Race a friend</button></div>
  </div>
 <div id="center">
  <div id="stance"></div>
@@ -75,6 +76,11 @@
  <button id="close" aria-label="Close"><svg class="i"><use href="#closeIcon"/></svg></button>
  <div id="tuning">
   <h1>Ride settings</h1>
+  <div id="tiltOptions" hidden>
+   <div class="choice" role="group" aria-label="Tilt steering">Tilt steering<div><button id="tiltOff">Off</button><button id="tiltOn">On</button></div></div>
+   <div id="tiltHint" role="status"></div>
+   <div id="tiltMeter" hidden><div aria-hidden="true"><i id="tiltDot"></i></div><button id="recenter">Recenter</button></div>
+  </div>
   <div id="parameters"></div>
   <div class="choice">Oncoming traffic <div><button id="empty">Off</button><button id="busy">On</button></div></div>
   <div class="choice">Speed units <div><button id="km">km/h</button><button id="mi">mph</button></div></div>
@@ -91,6 +97,31 @@
   <button class="secondary" id="restart"><svg class="i"><use href="#restartIcon"/></svg>Restart ride</button>
   <button class="secondary" id="home">Back to start</button>
  </div>
+</dialog>
+<div id="raceHud" hidden><span id="gap">Side by side</span><button id="leaveRace">Leave race</button></div>
+<div id="countdown" hidden></div>
+<dialog id="racePanel" aria-labelledby="raceHeading">
+ <button id="closeRace" aria-label="Close race room"><svg class="i"><use href="#closeIcon"/></svg></button>
+ <div class="raceLabel">Pacific Ridge<span> / </span>2 riders</div>
+ <h1 id="raceHeading">Race a friend</h1>
+ <p id="raceNote" role="status"></p>
+ <div id="chooseRace">
+   <button id="createRoom" class="primary">Create room</button>
+   <label for="joinCode">Or join with a code or link</label>
+   <div class="joinRow"><input id="joinCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX"><button id="joinRoom">Join</button></div>
+   <p id="networkNote">Play with someone you trust. PeerJS connects you over WebRTC, which can reveal your IP address to the other rider.</p>
+ </div>
+ <div id="inviteRace">
+   <div id="roomCode"></div>
+   <input id="raceLink" readonly aria-label="Invite link">
+   <button id="copyRace" class="primary">Copy invite link</button>
+ </div>
+ <div id="pairedRace">
+   <div id="rivalReady"></div>
+   <button id="raceReady" class="primary">Ready to race</button>
+ </div>
+ <div id="raceTilt"></div>
+ <button id="backRace">Back to start</button>
 </dialog>
 <div id="failure" hidden>The graphics device is unavailable. Reload in a WebGPU or WebGL 2 browser.</div>
 <script>//bundle</script>
