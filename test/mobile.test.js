@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { phoneGraphics, Resolution } from '../src/quality.js'
-import { Mesh } from '../src/mesh.js'
+import { Mesh, side, sub, dot } from '../src/mesh.js'
 import { Ride } from '../src/ride.js'
 import { rider } from '../src/rider.js'
-import { buildSection, section } from '../src/world.js'
+import { road } from '../src/road.js'
+import { buildSection, section, chunkSize } from '../src/world.js'
 import { Race, rivalPose, grid } from '../src/race.js'
 
 test('touch iPhones and iPads select the mobile profile without changing a desktop Mac', () => {
@@ -59,6 +60,35 @@ test('incrementally prepared mobile roads match a fresh mesh and keep the visibl
     assert.ok(lite.n < full.n * 0.6)
   }
 })
+test('roadside signs have one painted face that points into each turn on both graphics profiles', () => {
+  for (const mobile of [true, false]) {
+    for (const [s, dir, material] of [
+      [35, 1, 16],
+      [95, -1, 16],
+      [394, 1, 17],
+      [742, -1, 17],
+    ]) {
+      const r = road(s)
+      const origin = r.at(-4.97 * dir, material === 16 ? 2.13 : 1.39)
+      const across = side(r.t - 0.17 * dir)
+      const mesh = section(Math.floor(s / chunkSize), mobile).array()
+      let count = 0
+      for (let i = 0; i < mesh.length; i += 12) {
+        if (mesh[i + 9] !== material) continue
+        const p = sub(mesh.subarray(i, i + 3), origin)
+        if (Math.hypot(...p) > 1) continue
+        const normal = mesh.subarray(i + 3, i + 6)
+        assert.ok(dot(normal, r.F) < -0.95)
+        assert.ok(Math.abs(dot(normal, p)) < 0.001)
+        assert.ok(Math.abs(mesh[i + 10] - dir * dot(p, across)) < 0.001)
+        assert.ok(Math.abs(mesh[i + 11] - p[1]) < 0.001)
+        count++
+      }
+      assert.equal(count, 6)
+    }
+  }
+})
+
 test('reused mobile pose buffers keep the glove contact and rival mesh independent', () => {
   const a = new Mesh(true),
     b = new Mesh(true)

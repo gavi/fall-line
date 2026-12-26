@@ -117,7 +117,26 @@ vec4 foliage(vec3 pos,vec3 attr,float lod){
  }
  return sampleColor;
 }
-vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,vec4 leaves){
+// Sign coordinates are in metres, mirrored for left turns. Filter the paint
+// over a pixel so a distant border can be narrower than a single sample.
+float signInk(vec2 p,float mat,vec2 footprint){
+ float w=clamp(.7*max(footprint.x,footprint.y),.001,.26);
+ if(mat>16.5){
+  float chevron=max(abs(p.x+.76*abs(p.y)-.17)-.13,abs(p.y)-.423);
+  return 1.-smoothstep(-w,w,chevron);
+ }
+ float edge=abs(p.x)+abs(p.y);
+ float border=smoothstep(.713-w,.713+w,edge)-smoothstep(.756-w,.756+w,edge);
+ vec2 q=p+vec2(.138,.104);
+ float stem=max(abs(q.x)-.075,abs(q.y+.143)-.143);
+ float bend=length(q-vec2(clamp(.5*(q.x+q.y),0.,.215)))-.075;
+ float along=.7071*(p.x+p.y);
+ float across=.7071*abs(p.y-p.x-.034);
+ float head=max(.112-along,along+1.16*across-.421);
+ float arrow=1.-smoothstep(-w,w,min(stem,min(bend,head)));
+ return max(border,arrow);
+}
+vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,vec2 footprint,float shadow,vec4 leaves){
  vec3 delta=pos-params.cam.xyz;
  float distance=length(delta);
  vec3 dir=delta/distance;
@@ -130,7 +149,11 @@ vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,vec
  float farLod=max(0.,log2(.32*distance));
  float occlusion=1.;
  float back=0.;
- if(mat>13.5){albedo=color;}else if(mat>12.5){return color;}else if(mat>.5 && mat<1.5){
+ if(mat>15.5){
+  albedo=mix(color,vec3(.092,.099,.118),signInk(attr.yz,mat,footprint));
+  if(dot(normIn,dir)>0.){albedo=vec3(.52,.52,.49);}
+ }else if(mat>13.5){albedo=color;}else if(mat>12.5){return color;}else if(mat>.5 && mat<1.5){
+  float aa=min(.12,footprint.x);
   vec2 p=attr.yz;
   float x=abs(p.x);
   vec2 texP=p*vec2(.171,.157)+vec2(.063*noise(p*.33),.01);
@@ -244,7 +267,10 @@ vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,vec
   c+=key*1.65*pow(max(dot(reflect(dir,N),sun),0.),48.)*shadow;
   c+=vec3(.114,.174,.244)*pow(grazing,3.)*hemi;
  }
- if(mat>13.5){
+ if(mat>15.5){
+  // Reflective paint stays legible as the face crosses dappled shadow.
+  c=mix(albedo*albedo*vec3(.65,.61,.52),c,.32);
+ }else if(mat>13.5){
   vec3 mirror=reflect(dir,N);
   float window=step(14.5,mat);
   vec3 reflection=mix(vec3(.042,.03,.017),vec3(.33,.49,.69),smoothstep(-.19,.52,mirror.y));
@@ -403,7 +429,7 @@ ${mobile ? '' : 'struct SurfaceOut { @location(0) color:vec4f, @builtin(sample_m
 `
  }
  let shadow=mix(s,1.,smoothstep(.87,.995,max(abs(p.x),abs(p.y))));
- let c=surface(v.p,v.n,v.c,v.a,min(.12,wd.x),shadow,leaves);
+ let c=surface(v.p,v.n,v.c,v.a,wd,shadow,leaves);
  ${
    mobile
      ? 'return finishColor(c,screen(v.clip));'
@@ -457,7 +483,7 @@ export const glsl = (mobile = false) =>
  float shadow=mix(s,1.,smoothstep(.87,.995,max(abs(q.x),abs(q.y))));
  vec2 wd=fwidth(a.yz);if(p.y<0.)discard;vec4 leaves=foliage(p,a,max(0.,log2(max(.001,max(wd.x,wd.y))*660.)));
  if(leaves.a<.46)discard;
- frag=finishColor(surface(p,n,c,a,min(.12,wd.x),shadow,leaves),coord);`,
+ frag=finishColor(surface(p,n,c,a,wd,shadow,leaves),coord);`,
         'frag=finishColor(atmosphere(normalize(params.F.xyz+params.R.xyz*coord.x+params.U.xyz*coord.y)),coord);',
       ][i] +
       '}',

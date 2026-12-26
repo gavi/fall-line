@@ -54,22 +54,29 @@ function warning(m, s, dir, small = false) {
     x = side(r.t - 0.17 * dir),
     z = norm(cross(x, u)),
     P = (a, b, c = 0) => shift(shift(shift(o, x, a), u, b), z, c)
-  m.tube(P(0, -2.8, -0.09), P(0, 0, -0.09), 0.053, 0.053, 0x959588, 6)
-  let h = small ? 0.44 : 0.59
-  if (!small) {
-    let face = (size, c, col) => m.quad(P(0, size, c), P(-size, 0, c), P(0, -size, c), P(size, 0, c), col)
-    face(0.79, 0, 0xffb317)
-    face(0.756, 0.009, 0x292525)
-    face(0.713, 0.015, 0xffbd0d)
-    let v = (a, b) => P(a * dir, b, 0.024)
-    m.quad(v(-0.178, -0.39), v(-0.038, -0.39), v(-0.038, -0.08), v(-0.178, -0.08), 0x16191e)
-    m.quad(v(-0.178, -0.08), v(-0.038, -0.08), v(0.125, 0.087), v(0.017, 0.19), 0x16191e)
-    m.tri(v(-0.08, 0.29), v(0.277, 0.34), v(0.215, -0.01), 0x16191e)
-  } else {
-    m.box(o, mul(x, 0.33), mul(u, h), mul(z, 0.027), 0xffb914)
-    let v = (a, b) => P(a * dir, b, 0.036)
-    for (let k of [-1, 1]) m.quad(v(-0.275, 0.423 * k), v(-0.027, 0.423 * k), v(0.3, 0), v(0.04, 0), 0x202329)
-  }
+  // Keep the pole below the artwork and put all paint on one surface. Even
+  // millimetres of separation can collapse to one depth value down the road.
+  const h = small ? 0.44 : 0.79
+  m.tube(P(0, -2.8, -0.09), P(0, -h + 0.04, -0.09), 0.053, 0.053, 0x959588, 6)
+  const corners = small
+    ? [
+        [-0.33, -h],
+        [0.33, -h],
+        [0.33, h],
+        [-0.33, h],
+      ]
+    : [
+        [0, h],
+        [-h, 0],
+        [0, -h],
+        [h, 0],
+      ]
+  m.quad(
+    ...corners.map(([a, b]) => P(a, b)),
+    small ? 0xffb914 : 0xffbd0d,
+    ...corners.map(([a, b]) => [dir * a, b]),
+    small ? 17 : 16,
+  )
 }
 export const chunkSize = 48
 export function section(index, mobile = false) {

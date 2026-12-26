@@ -45,11 +45,15 @@ The arrows override tilt while held. You can still tuck, brake and slide by touc
 3. Both riders tap **Ready to race**. Stay in the game during the countdown and descent. You wear white, your rival wears orange, and the distance between you appears above the road.
 4. Finish first or stay on the road when your rival crashes. Tap **Rematch** on both screens to swap lanes and race again. **Leave race** or **Esc** exits the room.
 
-If the host is still sharing, the invite retries briefly. If the connection drops, the host can tap **Reopen room** and the guest can **Rejoin race** with the same code. This starts a fresh race. The tab remembers the room for up to 30 minutes after connecting so the host can reopen it after a reload. Choosing **Leave room** clears it. Switching apps while waiting for your friend to ready up clears your ready status.
+If the host is still sharing, the invite retries briefly. If you are on different networks, keep both games open. After 4.5 seconds without a direct connection, the game automatically tries a relay. The room label shows **Relay** when it works. If neither path connects, the host can stay in the room while the guest taps **Rejoin race**. If the connection drops, the host can tap **Reopen room** and the guest can **Rejoin race** with the same code. This starts a fresh race. The tab remembers the room for up to 30 minutes after connecting so the host can reopen it after a reload. Choosing **Leave room** clears it. Switching apps while waiting for your friend to ready up clears your ready status.
 
 Races use the same handling and traffic settings for both riders. You can pass through each other. A race cannot be paused and does not change your solo records. Leaving restores your solo settings.
 
-Creating or joining a room uses [PeerJS Cloud](https://peerjs.com/client/getting-started) to connect over WebRTC. Only share the invite with someone you trust. A peer connection can reveal your IP address to the other rider. The game exchanges rider positions, poses, timing and race events. There is no account, camera or microphone. Some networks block peer connections. Solo mode works offline with the downloaded HTML.
+Creating or joining a room uses [PeerJS Cloud](https://peerjs.com/client/getting-started) to connect over WebRTC. Only share the invite with someone you trust. A peer connection can reveal your IP address to the other rider. The game exchanges rider positions, poses, timing and race events. There is no account, camera or microphone. The live game can also send race updates through a Cloudflare Worker over secure WebSockets. The relay uses a random identifier per attempt, accepts two riders and expires after 30 minutes. It does not save race data. Both riders need version 1.1.2 or later for relay support. Solo mode works offline with the downloaded HTML.
+
+### Hosting a relay
+
+The Worker in `relay/` only accepts WebSockets from the configured game origin. Forks and self-hosted builds should set `GAME_ORIGIN` in `relay/wrangler.jsonc`, deploy with `npx wrangler deploy --config relay/wrangler.jsonc` and set `relayOrigin` in `src/pair.js` to the resulting `wss://` origin before building. Set it to an empty string for direct-only pairing. For a local test, run `npx wrangler dev --local --config relay/wrangler.jsonc --var GAME_ORIGIN:http://127.0.0.1:4173 --port 8753` and build with `ws://127.0.0.1:8753` as the relay origin. The game needs no Cloudflare credentials. The Worker limits connection attempts per Cloudflare location, caps packets at 512 characters and accepts at most 48 updates per second per rider.
 
 ## Handling
 
@@ -86,6 +90,7 @@ GitHub Actions tests and builds each pull request. A successful build on `main` 
 | src/road.js | Centerline, grade, banking and turn data |
 | src/world.js, src/mesh.js | Procedural coastal scenery and mesh construction |
 | src/vegetation.js | Coastal trees, branching, leaf clusters, scrub, grasses and wildflowers |
+| src/pair.js, relay/ | Direct WebRTC pairing and the optional two-rider WebSocket fallback |
 | src/race.js | Invite rooms, synchronized countdown, remote rider interpolation and results |
 | src/tilt.js | Motion permission, screen orientation, calibration and steering input |
 | src/pose.js | Shared dimensions, stance and two-bone inverse kinematics |

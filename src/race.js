@@ -2,6 +2,7 @@ import pkg from '../package.json' with { type: 'json' }
 import { clamp, mix } from './mesh.js'
 import { length } from './road.js'
 import { Ride } from './ride.js'
+import { Pair, relayOrigin } from './pair.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const prefix = 'fall-line-v1-'
@@ -137,7 +138,7 @@ export class Race {
         }
         return
       }
-      if (this.phase === 'waiting' && this.peer?.disconnected)
+      if (this.phase === 'waiting' && !this.link && this.peer?.disconnected)
         this.error('Your phone paused the connection. Reopen this room with the same invite.')
       if (this.link?.open) {
         this.heard = performance.now()
@@ -277,14 +278,20 @@ export class Race {
       const peer = (this.peer = new Peer(prefix + (host ? code : crypto.randomUUID()), {
         secure: true,
         debug: 0,
+        // The TURN hosts in the PeerJS defaults have been retired.
+        config: {
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }],
+        },
       }))
       peer.on('call', (call) => call.close())
       peer.on('error', (err) => {
         if (id !== this.session || this.link?.open) return
+        if (this.link && ['webrtc', 'network', 'socket-closed', 'socket-error'].includes(err.type)) return
         if (!host && err.type === 'peer-unavailable' && retries < 4) {
           // The host may still be in Messages. Retry the same trusted invite.
           this.session++
           clearTimeout(this.timeout)
+          this.link?.close()
           this.link = this.peer = null
           peer.destroy()
           this.view(
@@ -307,7 +314,7 @@ export class Race {
         )
       })
       peer.on('disconnected', () => {
-        if (!this.link?.open) fail('The connection was interrupted. You can use the same room code again.')
+        if (!this.link) fail('The connection was interrupted. You can use the same room code again.')
       })
       peer.on('connection', (link) => {
         if (id !== this.session || !host || this.link || link.label !== 'fall-line') {
@@ -320,7 +327,12 @@ export class Race {
         if (id !== this.session) return
         if (!host) {
           this.bind(
-            peer.connect(prefix + code, { label: 'fall-line', reliable: true, serialization: 'json' }),
+            peer.connect(prefix + code, {
+              label: 'fall-line',
+              reliable: true,
+              serialization: 'json',
+              metadata: relayOrigin ? { relay: crypto.randomUUID().replaceAll('-', '') } : {},
+            }),
             id,
           )
           return
@@ -337,6 +349,7 @@ export class Race {
     const $ = this.$
     const loc = this.page.location
     const site = loc.protocol === 'file:' ? 'https://gavi.github.io/fall-line/' : loc.origin + loc.pathname
+    $('waitStatus').textContent = 'Waiting for your friend'
     $('roomCode').textContent = this.formattedCode
     const share = typeof this.page.navigator.share === 'function'
     $('raceLink').value = site + '?v=' + pkg.version + '#race=' + this.code
@@ -350,35 +363,61 @@ export class Race {
       'Send the invite, then come back here. Keep this room open while your friend joins.',
     )
   }
-  bind(link, id) {
-    this.link = link
-    clearTimeout(this.timeout)
-    this.timeout = setTimeout(() => {
-      if (id === this.session) this.error('Could not pair on this network. Try another connection.')
-    }, 16000)
-    const lost = () => {
-      if (id === this.session) this.error('The other rider left or the connection dropped.')
+  bind(direct, id) {
+    const current = () => id === this.session && this.link === pair
+    const progress = (title, message) => {
+      if (this.host) {
+        this.$('waitStatus').textContent = title
+        this.$('raceNote').textContent = message
+      } else this.view('', title, message)
     }
-    link.on('close', lost)
-    link.on('error', lost)
-    link.on('open', () => {
-      if (id !== this.session) return
+    const lost = () => {
+      if (!current()) return
+      if (pair.open) return this.error('The other rider left or the connection dropped.')
       clearTimeout(this.timeout)
-      this.phase = 'paired'
-      this.round = 0
-      this.mine = this.theirs = false
-      this.view('pairedRace', 'Both riders are here', '')
-      this.readyButton()
-      this.heard = performance.now()
-      this.heartbeat = setInterval(() => {
-        if (!this.riding && this.page.document?.hidden) return
-        if (performance.now() - this.heard > (this.riding ? 15000 : 45000)) lost()
-        else this.send({ kind: 'ping', at: performance.now() })
-      }, 2500)
-    })
-    link.on('data', (data) => {
-      if (id === this.session) this.receive(data)
-    })
+      this.link = null
+      pair.close()
+      if (this.host && this.peer?.open) {
+        this.invite()
+        this.$('raceNote').textContent =
+          'Your room is still open. Ask your friend to tap Rejoin race with the same invite.'
+      } else {
+        this.error(
+          this.host
+            ? 'Reopen this room with the same invite.'
+            : 'The connection timed out. Check that both games are open, then tap Rejoin race.',
+        )
+      }
+    }
+    clearTimeout(this.timeout)
+    if (this.host) progress('Connecting riders…', 'Your friend found the room. Keep both games open.')
+    const pair = (this.link = new Pair(direct, this.host, {
+      lost,
+      retry: () =>
+        progress('Trying the relay…', 'Stay here. We’re connecting both riders through Cloudflare.'),
+      data: (data) => {
+        if (current()) this.receive(data)
+      },
+      open: (relayed) => {
+        if (!current()) return
+        clearTimeout(this.timeout)
+        this.phase = 'paired'
+        this.round = 0
+        this.mine = this.theirs = false
+        this.view('pairedRace', 'Both riders are here', '')
+        if (relayed) this.$('roomRole').textContent = 'Relay · ' + this.formattedCode
+        this.readyButton()
+        this.heard = performance.now()
+        this.heartbeat = setInterval(() => {
+          if (!this.riding && this.page.document?.hidden) return
+          if (performance.now() - this.heard > (this.riding ? 15000 : 45000)) lost()
+          else this.send({ kind: 'ping', at: performance.now() })
+        }, 2500)
+      },
+    }))
+    this.timeout = setTimeout(() => {
+      if (!pair.open) lost()
+    }, 20000)
   }
   send(data) {
     if (this.link?.open) this.link.send({ ...data, round: this.round })
@@ -554,6 +593,7 @@ export class Race {
     this.phase = 'solo'
     clearTimeout(this.timeout)
     clearInterval(this.heartbeat)
+    this.link?.close?.()
     this.peer?.destroy()
     this.mine = this.theirs = false
     this.peer = this.link = this.opponent = null
