@@ -1,0 +1,87 @@
+# Fall Line
+
+[Play in your browser](https://gavi.github.io/fall-line/) · [Download the standalone game](https://github.com/gavi/fall-line/releases/latest/download/Fall-Line.html)
+
+Just an **Astra 6.3 take** on [Brandon Galang’s original idea](https://x.com/brandongalang/status/2135870746836742470). The tucks, carves and glove-down slides draw on [Loaded Boards’ *Let Go* on YouTube](https://www.youtube.com/watch?v=kkviQ41u0eQ).
+
+[![A rider slides into a sunlit bend above the Pacific in Fall Line](src/cover.jpg)](https://gavi.github.io/fall-line/)
+
+Race down Pacific Ridge, a fictional 2.4 km coastal road. Tuck on the straights, slide before tight bends and keep clear of oncoming traffic. A missed turn can send you over the cliff. The timer stops at the finish line or the first crash.
+
+The browser renders the course in WebGPU, with a WebGL 2 fallback. Web Audio generates stereo sound as you ride. You can hear the two axles cross each road joint, the wheels scrub in a slide and a car pass on the left. Sound starts on your first ride. Press **M** to mute it. The game remembers your choice.
+
+## Play
+
+Open `dist/index.html` in a browser. For a local server, run `npm start` in this directory with Node.js installed, then open [the game](http://127.0.0.1:4173/). The built version needs no installed packages. The settings panel shows which renderer is active.
+
+Choose **Start ride** to take control at 38 km/h. Gravity does the work. Stay to the right of the yellow lines. Short steering inputs work best. The first oncoming car arrives about eight seconds into a typical run. A short right carve when the warning appears is usually enough to clear it. To try a speed check, hold a direction briefly, add **Space** and release it before the apex so the wheels can regain grip. The route preview highlights tight bends in red. When you approach one at speed, a turn arrow and suggested speed appear. There is a narrow strip of recoverable gravel. Cross it on the ocean side and the rider can fall all the way to the water. A bank, rail or car impact can send the rider back across the road.
+
+To see the cliff fall immediately, hold **→** from the start. Watch the drop counter or press **R** to retry at any point. **Esc** returns to the title after a crash. Switch off **Oncoming traffic** under **Ride settings** for an empty road. The game records separate personal bests for the two modes.
+
+| Control | Action |
+| --- | --- |
+| ← / → or A / D | Shift weight and carve |
+| ↑ or W | Tuck to accelerate downhill |
+| ↓ or S | Brake |
+| Space | Slide, or start at the title screen |
+| C | Cycle through chase, low and rider views |
+| M | Toggle wind, wheels, traffic and impact sounds |
+| Esc or P | Pause |
+| R | Restart the descent |
+| F | Toggle fullscreen where supported |
+
+Touch controls appear during a run on small screens and touch devices. Hold more than one button to combine inputs. Settings and personal bests use browser storage when available. The timer runs on simulation time, so backgrounding the page pauses the ride.
+
+## Handling
+
+The model is tuned for play. The footage guided the poses and transitions. Mass, wheel grip, aerodynamics and road gradients are design choices. This is a simplified simulation, and the displayed corner speeds only apply to the game.
+
+- The integrator runs at 120 Hz. It tracks course station, lateral offset, speed, velocity heading relative to the road, body lean and deck yaw relative to the direction of travel.
+- Downhill acceleration depends on the road grade, bank and rider heading. Rolling resistance, carve losses, braking and quadratic aerodynamic drag oppose it. A tuck reduces effective drag area from 0.56 to 0.235 square metres. Holding the tuck also increases the downhill pull for a faster arcade response. This extra acceleration tapers from 54 to 104 km/h. Braking, sliding or riding onto the shoulder cuts the extra drive.
+- Lean responds with a damped spring. Grip caps lateral acceleration. Steering assist anticipates bends and supplies some of the required turning force. At zero assist, yaw damping still stabilizes the board.
+- During slides the deck swings across the direction of travel. Grip drops, wheels scrub speed, and the rider plants a glove. Gravel reduces grip. A crash ends the timed run and releases the board from the rider.
+- In the settings panel, lower steering assist for more direct control. Reduce grip to make slides less effective, or raise air resistance to make tucking more important.
+
+## Rider proportions
+
+The rider is modeled on a 1.78 m standing adult before shoes and helmet. The 33 cm upper arms and 26 cm forearms use approximate segment ratios from [this University of Wisconsin design report, page 6](https://bmedesign.engr.wisc.edu/projects/f19/forearm_trainer/file/view/1a254163-3b9d-431a-afac-19448c4b02d5/Final%20Report.pdf#page=6). Shoulder width draws on [CDC anthropometric data](https://stacks.cdc.gov/view/cdc/224382/cdc_224382_DS1.pdf#page=5). These are design choices for one stylized adult. Two-bone inverse kinematics places the elbows and knees without stretching the limbs. The shirt and sleeves share one continuous surface. The rear glove trails by the hip and folds over the lower back in a tuck. The lead glove stays low near the front leg. In a slide, the inside glove plants while the opposite arm sweeps back. The rear heel lifts around the toe and the shoulders turn independently of the hips to plant a glove in a slide.
+
+## Falls
+
+The rider leaves the road with the current velocity and posture. The solver advances the body joints and deck at 120 Hz. Only the pelvis can rotate freely in world space. The knees and elbows bend on hinges. The shoulders, hips, neck, spine, wrists and ankles have local angle and speed limits. The rider reaches out on losing balance and reacts to the approach of the surface, impact and airflow. Joint springs, contact impulses, gravity and drag determine the motion. The board moves independently. These limits and reflexes are tuned for animation and gameplay. The collision surface uses the same triangles as the rendered road and cliffs. The camera follows the tumble until the rider stops or reaches water, with a 32-second simulation limit. Impacts use simplified shapes. Decorative vegetation and small roadside props have no collision shapes.
+
+## Develop
+
+Use Node.js 22 or newer. Run `npm ci` and `npm run build` to regenerate the standalone HTML, then `npm start` to serve it. Set the PORT environment variable to choose a different local port. Run `npm test` for the handling, geometry and audio checks.
+
+GitHub Actions tests and builds each pull request. A successful build on `main` publishes `dist/` to GitHub Pages. The game and all its assets fit in `dist/index.html`. The separate cover image is for link previews.
+
+| File | Role |
+| --- | --- |
+| src/ride.js | Fixed-step dynamics and tuning defaults |
+| src/articulation.js | Joint limits, muscle response, inertia and contact impulses |
+| src/fall.js | Board release, terrain contacts and crash camera |
+| src/terrain.js | Roadside profiles, guardrail locations and collision triangles |
+| src/traffic.js | Vehicle geometry, position and collision checks |
+| src/road.js | Centerline, grade, banking and turn data |
+| src/world.js, src/mesh.js | Procedural coastal scenery and mesh construction |
+| src/pose.js | Shared dimensions, stance and two-bone inverse kinematics |
+| src/rider.js | Rider geometry, clothing, pose transition, deck and wheels |
+| src/renderer.js, src/shader.js | Native WebGPU pipelines, WGSL shading and WebGL 2 fallback |
+| src/materials.js, src/assets | Local images, vegetation masks and texture upload |
+| src/finish.js | Speed-dependent blur, bloom and color grading |
+| src/main.js | Camera, input, game loop, HUD and local records |
+| src/audio.js | Stereo wind, wheel and slide noise, traffic, impacts and splashes |
+| src/index.html, src/ui.css | Responsive interface and controls |
+
+WebGPU renders filtered directional shadows and a four-sample HDR scene. Two reduced-resolution passes extract highlights and scatter sunlight through gaps in the trees. The final pass applies contact shading from the depth field, peripheral blur, bloom and highlight compression. WebGL 2 uses simpler lighting effects at standard dynamic range. The optional `?gl2` query forces the fallback for testing. The build embeds gl-matrix, Barlow, Barlow Condensed, Inter and their license notices in the HTML.
+
+## Materials
+
+The sky and surface textures come from Poly Haven (CC0). The bundled files are resized or converted versions for the game. See the [Poly Haven license](https://polyhaven.com/license).
+
+- [Asphalt 02](https://polyhaven.com/a/asphalt_02)
+- [Rock Face 03](https://polyhaven.com/a/rock_face_03)
+- [Withered Grass](https://polyhaven.com/a/withered_grass)
+- [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock)
+- [Evening Road 01 Pure Sky](https://polyhaven.com/a/evening_road_01_puresky)

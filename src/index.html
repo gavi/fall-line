@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Fall Line · Pacific Ridge</title>
+<meta name="description" content="A 2.4 km downhill longboarding game in WebGPU. An Astra 6.3 take on Brandon Galang’s original idea.">
+<meta property="og:title" content="Fall Line · Pacific Ridge">
+<meta property="og:description" content="Tuck, carve and slide down a cliffside road in your browser. An Astra 6.3 take on Brandon Galang’s original idea.">
+<meta property="og:image" content="https://gavi.github.io/fall-line/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>/*css*/</style>
+</head>
+<body data-mode="ready">
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+ <symbol id="soundOff" viewBox="0 0 24 24"><path d="M11.5 4 6 8.7H2.4v6.6H6l5.5 4.7zM16 9l6 6m0-6-6 6"/></symbol>
+ <symbol id="soundOn" viewBox="0 0 24 24"><path d="M11.5 4 6 8.7H2.4v6.6H6l5.5 4.7zM15.6 8.8a4.5 4.5 0 0 1 0 6.4M18.6 5.6a9 9 0 0 1 0 12.8"/></symbol>
+ <symbol id="video" viewBox="0 0 24 24"><path d="M3 7h3.5L8 4.5h8L17.5 7H21q1 0 1 1v10q0 1-1 1H3q-1 0-1-1V8q0-1 1-1Z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
+ <symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h3m4 0h11M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="8" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+ <symbol id="collapse" viewBox="0 0 24 24"><path d="M9 4v5H4m11-5v5h5m0 6h-5v5M4 15h5v5"/></symbol>
+ <symbol id="pauseIcon" viewBox="0 0 24 24"><path stroke-width="4" stroke-linecap="butt" d="M8 5v14m8-14v14"/></symbol>
+ <symbol id="closeIcon" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+ <symbol id="restartIcon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 1.5 6M3 5v6h6"/></symbol>
+ <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+ <symbol id="grade" viewBox="0 0 24 24"><path d="M2 5v14h20Z"/><path d="m13 4 8 6m0-4v4h-4"/></symbol>
+ <symbol id="next" viewBox="0 0 24 24"><path d="m5 5 6 7-6 7m8-14 6 7-6 7" stroke-width="3"/></symbol>
+ <symbol id="stopwatch" viewBox="0 0 24 24"><path d="M10 2h4m-2 0v3m6 2 2-2m-8 8 3-4"/><circle cx="12" cy="13.5" r="8.3"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+</defs></svg>
+<canvas id="screen" aria-label="3D downhill longboarding course"></canvas>
+<div class="shade"></div>
+<header>
+ <div id="timer"><span id="time">00:00.00</span></div>
+ <nav>
+  <button id="sound" aria-label="Mute sound" title="Mute sound (M)"><svg class="i"><use href="#soundOn"/></svg></button>
+  <button id="camera" aria-label="Switch camera" title="Switch camera (C)"><svg class="i"><use href="#video"/></svg></button>
+  <button id="settings" aria-label="Ride settings" title="Ride settings"><svg class="i"><use href="#tune"/></svg></button>
+  <button id="full" aria-label="Fullscreen" title="Fullscreen (F)"><svg class="i"><use href="#expand"/></svg></button>
+  <button id="pause" aria-label="Pause" title="Pause (Esc)"><svg class="i"><use href="#pauseIcon"/></svg></button>
+ </nav>
+</header>
+<section id="speedometer" aria-label="Speed and slope">
+ <div class="speed"><span id="speed">38</span><span id="unit">KM/H</span></div>
+ 
+ <div class="slope"><span id="slope"></span> descent</div>
+</section>
+<section id="course" aria-label="Course progress">
+ <svg id="routeMap" viewBox="0 0 154 158">
+  <path id="outline"/><path id="path"/><path id="warnings"/><path id="done"/>
+  <g id="marker"><path d="M0 -10 7 8 0 5-7 8Z" stroke="#252827" stroke-width="1" stroke-linejoin="round" fill="white"/></g>
+  <g id="flag"><path d="M0 0V-18h18v12H0" fill="#fff" stroke="#252827" stroke-width="1.7" stroke-linejoin="round"/><path d="M0-18h6v6H0zm12 0h6v6h-6zM6-12h6v6H6z" fill="#252827"/></g>
+ </svg>
+ <div class="dist"><b id="dist">0.00</b><span>/</span>2.40 km</div>
+</section>
+<div id="title">
+  <div class="location">Pacific Ridge<span> · </span>California</div>
+  <h1>Fall Line</h1>
+  <button id="start" aria-label="Start ride">Start ride <span class="keycap">Space</span><svg class="i"><use href="#arrow"/></svg></button>
+ </div>
+<div id="center">
+ <div id="stance"></div>
+ <div class="keylist" id="keys">
+  <span><kbd>←</kbd><kbd>→</kbd>Carve</span><span><kbd>↑</kbd>Tuck</span><span><kbd>↓</kbd>Brake</span><span><kbd class="space">Space</kbd>Slide</span>
+ </div>
+</div>
+<div id="touch"><div><button data-key="ArrowLeft" aria-label="Carve left">←</button><button data-key="ArrowRight" aria-label="Carve right">→</button></div>
+<div><button data-key="ArrowDown">Brake</button><button data-key="Space">Slide</button><button data-key="ArrowUp">Tuck</button></div></div>
+<div id="corner" hidden aria-label="Suggested corner speed"><svg id="turnsign" class="i" viewBox="0 0 24 24"><path d="M5 20v-7q0-6 6-6h9m-5-5 5 5-5 5" stroke-width="3"/></svg><strong>Tight bend</strong><span id="limit"></span></div>
+<section id="crash" aria-label="Run ended">
+ <div id="loss"><strong id="reason"></strong><div id="result"></div></div>
+ <div id="again"><button id="retry" aria-label="Try again"><svg class="i"><use href="#restartIcon"/></svg>Try again <span class="keycap">R</span></button><button id="exit">Back to start</button></div>
+</section>
+<div id="toast" role="status"></div>
+<dialog id="panel">
+ <button id="close" aria-label="Close"><svg class="i"><use href="#closeIcon"/></svg></button>
+ <div id="tuning">
+  <h1>Ride settings</h1>
+  <div id="parameters"></div>
+  <div class="choice">Oncoming traffic <div><button id="empty">Off</button><button id="busy">On</button></div></div>
+  <div class="choice">Speed units <div><button id="km">km/h</button><button id="mi">mph</button></div></div>
+  <div class="tools"><span id="engine"></span><button id="reset">Restore defaults</button></div>
+  <button class="primary" id="apply">Done</button>
+  <div class="credits">An Astra 6.3 take on <a href="https://x.com/brandongalang/status/2135870746836742470" target="_blank" rel="noopener noreferrer">Brandon Galang’s original idea</a><br>
+  <a href="https://www.youtube.com/watch?v=kkviQ41u0eQ" target="_blank" rel="noopener noreferrer">Watch the downhill reference</a> · <a href="https://github.com/gavi/fall-line" target="_blank" rel="noopener noreferrer">Source on GitHub</a></div>
+ </div>
+ <div id="summary">
+  <h1 id="summaryTitle"></h1>
+  <div id="record"></div>
+  <div class="stats"></div>
+  <button class="primary" id="resume">Resume</button>
+  <button class="secondary" id="restart"><svg class="i"><use href="#restartIcon"/></svg>Restart ride</button>
+  <button class="secondary" id="home">Back to start</button>
+ </div>
+</dialog>
+<div id="failure" hidden>The graphics device is unavailable. Reload in a WebGPU or WebGL 2 browser.</div>
+<script>//bundle</script>
+</body></html>

@@ -1,0 +1,8 @@
+The sky and surface textures come from Poly Haven (CC0). The bundled files are resized or converted versions for the game.
+https://polyhaven.com/license
+
+Asphalt 02 — https://polyhaven.com/a/asphalt_02
+Rock Face 03 — https://polyhaven.com/a/rock_face_03
+Withered Grass — https://polyhaven.com/a/withered_grass
+Aerial Grass Rock — https://polyhaven.com/a/aerial_grass_rock
+Evening Road 01 Pure Sky — https://polyhaven.com/a/evening_road_01_puresky
