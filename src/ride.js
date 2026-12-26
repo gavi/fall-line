@@ -39,7 +39,8 @@ export class Ride {
     this.brake = damp(this.brake, +input.brake, 7)
     if (this.slide < 0.18 && input.slide) this.hand = Math.sign(steer || this.lean || r.k || 1)
     this.slide = damp(this.slide, input.slide ? smooth((v - 2) / 4) : 0, input.slide ? 8 : 5.7)
-    this.tuck = damp(this.tuck, input.tuck && !input.brake && !input.slide ? 1 : 0, 8.5)
+    const tucking = input.tuck && !input.brake && !input.slide
+    this.tuck = damp(this.tuck, tucking ? 1 : 0, 8.5)
     // Board yaw is independent of the direction of travel during a check slide.
     const targetSlip = this.hand * (0.84 + 0.34 * abs(steer)) * this.slide
     this.slip = damp(this.slip, targetSlip, 10)
@@ -68,11 +69,11 @@ export class Ride {
     const scrub =
       (0.018 * abs(lateral) + 0.006 * load * load) * smooth(v / 7) + slip * setup.grip * g * 0.61
     const drag = aero + g * (0.014 + (off ? 0.22 * smooth(v / 6) : 0)) + scrub + this.brake * 4.1
-    // Arcade tuning for a committed tuck. Amplify downhill pull most at
-    // low and medium speeds, then hand the top end back to air drag.
-    // No impulse on keydown, so tapping cannot stack speed.
-    const drive = this.tuck * (1 - this.slide) * (1 - this.brake) * (off ? 0 : 1)
-    const push = 1.19 * max(gravity, 0) * drive * (1 - smooth((v - 15) / 14))
+    // Arcade assist ramps with the rider's posture and the wheels regaining grip.
+    // Cut it immediately when braking or sliding, even while the rider is still low.
+    const drive = tucking && !off ? this.tuck * (1 - this.slide) * (1 - this.brake) : 0
+    // Keep the strongest pull through 16 m/s, easing out completely by 29 m/s.
+    const push = 2.8 * max(gravity, 0) * drive * (1 - smooth((v - 16) / 13))
     this.v = clamp(v + dt * (gravity + push - drag), 0, 40)
     this.heading = clamp(
       this.heading + dt * ((lateral - curveAccel) / max(v, 4)) * min(1, v / 3),

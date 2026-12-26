@@ -1,6 +1,6 @@
 {
   "name": "fall-line",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pacific Ridge downhill longboarding",
   "scripts": {
     "test": "node --test test/ride.test.js",

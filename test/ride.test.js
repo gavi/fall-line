@@ -33,26 +33,68 @@ test('releasing the brake on either shoulder lets gravity pull the board back in
     }
 })
 test('tucking reduces drag, and the resistance control changes speed', () => {
-  const plain = advance(new Ride(), 8)
-  const compact = advance(new Ride(), 8, { tuck: true })
-  const highDrag = advance(new Ride(), 8, {}, { drag: 1.45 })
+  const plain = advance(new Ride(), 4)
+  const compact = advance(new Ride(), 4, { tuck: true })
+  const highDrag = advance(new Ride(), 4, {}, { drag: 1.45 })
+  assert.equal(compact.crash, null)
+  assert.ok(plain.v * 3.6 > 46 && plain.v * 3.6 < 48)
   assert.ok(compact.v > plain.v + 1 && highDrag.v < plain.v)
 })
-test('tucking accelerates progressively while braking and sliding cancel the extra drive', () => {
+test('a sustained tuck builds speed progressively through the opening bends', () => {
   const p = new Ride()
   const initialSpeed = p.v
-  advance(p, step, { tuck: true })
+  const tuck = { tuck: true }
+  advance(p, step, tuck)
   assert.ok(p.v > initialSpeed && p.v - initialSpeed < 0.04)
-  advance(p, 2 - step, { tuck: true })
-  assert.ok(p.v * 3.6 > 54 && p.v * 3.6 < 59 && p.v > advance(new Ride(), 2).v + 3)
-  advance(p, 2, { tuck: true })
-  assert.ok(p.v * 3.6 > 68 && p.v * 3.6 < 74)
+  advance(p, 1 - step, tuck)
+  assert.ok(p.v * 3.6 > 53 && p.v * 3.6 < 57)
+  advance(p, 1, tuck)
+  assert.ok(p.v * 3.6 > 68 && p.v * 3.6 < 72)
+  advance(p, 2, tuck)
+  assert.ok(p.v * 3.6 > 84 && p.v * 3.6 < 88)
+  assert.equal(p.crash, null)
+  assert.ok(p.s > 70) // The faster board covers more road in the same four seconds.
+})
+
+test('the board first regains grip and then accelerates out of a slide at 48 km/h', () => {
+  const p = Object.assign(new Ride(), {
+    s: 150, v: 48 / 3.6, x: 1.2, slide: 1, slip: -0.86, heading: 0, lean: 0,
+  })
+  const tuck = { tuck: true }
+  advance(p, 0.2, tuck)
+  assert.ok(p.v * 3.6 < 48 && Math.abs(p.slip) > 0.32)
+  advance(p, 1.8, tuck)
+  assert.ok(p.v * 3.6 > 60 && p.v * 3.6 < 65 && Math.abs(p.slip) < 0.01)
+  assert.equal(p.crash, null)
+})
+
+test('tapping tuck cannot stack speed and the assist fades at high speed', () => {
+  const taps = new Ride()
+  for (let i = 0; i < 10; i++) {
+    advance(taps, 0.1, { tuck: true })
+    advance(taps, 0.1)
+  }
+  assert.ok(taps.v < advance(new Ride(), 2, { tuck: true }).v)
+  const fast = Object.assign(new Ride(), { s: 102, v: 31, tuck: 1, heading: 0, lean: 0 })
+  advance(fast, 0.25, { tuck: true })
+  assert.ok(fast.v < 31 && fast.v > 29 && fast.edge === 0)
+})
+
+test('a brake or slide overrides tuck and gravel cuts the extra pull', () => {
   for (const key of ['slide', 'brake']) {
     const slowing = advance(new Ride(), 1, { [key]: true })
     const together = advance(new Ride(), 1, { [key]: true, tuck: true })
     assert.equal(slowing.v, together.v)
-    assert.ok(slowing.v < initialSpeed)
+    assert.ok(slowing.v < new Ride().v)
+    const committed = Object.assign(new Ride(), { tuck: 1 })
+    const initial = committed.v
+    advance(committed, 0.2, { [key]: true, tuck: true })
+    assert.ok(committed.v < initial)
   }
+  const gravel = Object.assign(new Ride(), { s: 43, x: 4.46, lean: 0, tuck: 1, heading: 0 })
+  const initial = gravel.v
+  advance(gravel, 0.25, { tuck: true })
+  assert.ok(gravel.v < initial && gravel.edge > 0 && !gravel.crash)
 })
 
 test('turn input shifts weight before the board changes course', () => {
