@@ -21,12 +21,16 @@ import {
 // Sweep a tapered section along a curved branch. Adjacent spans share their
 // rings, bark coordinates and smooth normals, including around tight bends.
 function branch(m, knots, radii, sides, color) {
+  // On phones the natural fork points already make a curved silhouette.
+  // Omit the intermediate rings and the finest twigs inside the canopy.
+  if (m.mobile && sides === 4) return
+  if (m.mobile) sides = sides === 10 ? 6 : 4
   const last = knots.length - 1
   let old,
     axis,
     previous,
     length = 0
-  for (let j = 0; j <= 2 * last; j++) {
+  for (let j = 0; j <= 2 * last; j += m.mobile ? 2 : 1) {
     const i = Math.min(last - 1, j >> 1),
       t = j / 2 - i
     const a = knots[Math.max(0, i - 1)],
@@ -93,7 +97,8 @@ function tuft(m, center, width, height, r, color, id) {
         ? shift(mul(leg, width * 0.82), up, height * 0.23)
         : shift(mul(up, height * (0.82 + 0.32 * r())), leg, (r() - 0.5) * width)
     const bulge = i === 2 ? mul(up, height * 0.42) : mul(leg, width * 0.21)
-    spray(m, center, x, y, bulge, mul(color, 0.88 + 0.23 * r()), id)
+    const pigment = mul(color, 0.88 + 0.23 * r())
+    if (!m.mobile || i !== 1) spray(m, center, x, y, bulge, pigment, id)
   }
 }
 
@@ -181,6 +186,7 @@ export function bush(m, p, h, r) {
 }
 
 export function grasses(m, p, width, h, r, shade, count = 2, flowers = false) {
+  if (m.mobile) count = 1
   const base = r() * TAU
   const c = mul([1, 0.95 + r() * 0.12, 0.82 + r() * 0.27], shade)
   for (let i = 0; i < count; i++) {

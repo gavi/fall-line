@@ -14,7 +14,7 @@ The browser renders the course in WebGPU, with a WebGL 2 fallback. Web Audio gen
 
 Open `dist/index.html` in a browser. For a local server, run `npm start` in this directory with Node.js installed, then open [the game](http://127.0.0.1:4173/). The built version needs no installed packages. The settings panel shows which renderer is active.
 
-Choose **Start ride** to take control at 38 km/h. Gravity does the work. Stay to the right of the yellow lines. Short steering inputs work best. The first oncoming car arrives about seven seconds into a tucked run or nine seconds into a coast. A short right carve when the warning appears is usually enough to clear it. To try a speed check, hold a direction briefly, add **Space** and release it before the apex so the wheels can regain grip. The route preview highlights tight bends in red. When you approach one at speed, a turn arrow and suggested speed appear. There is a narrow strip of recoverable gravel. Cross it on the ocean side and the rider can fall all the way to the water. A bank, rail or car impact can send the rider back across the road.
+Choose **Start ride** to take control at 38 km/h. Gravity does the work. Stay to the right of the yellow lines. Short steering inputs work best. The first oncoming car arrives about seven seconds into a tucked run or eight seconds into a coast. A short right carve when the warning appears is usually enough to clear it. To try a speed check, hold a direction briefly, add **Space** and release it before the apex so the wheels can regain grip. The route preview highlights tight bends in red. When you approach one at speed, a turn arrow and suggested speed appear. There is a narrow strip of recoverable gravel. Cross it on the ocean side and the rider can fall all the way to the water. A bank, rail or car impact can send the rider back across the road.
 
 To see the cliff fall immediately, hold **→** from the start. Watch the drop counter or press **R** to retry at any point. **Esc** returns to the title after a crash. Switch off **Oncoming traffic** under **Ride settings** for an empty road. The game records separate personal bests for the two modes.
 
@@ -40,10 +40,12 @@ The arrows override tilt while held. You can still tuck, brake and slide by touc
 
 ### Race a friend
 
-1. Choose **Race a friend** and **Create room**. Send the invite link or eight-character code to one friend. Keep the room open.
-2. Your friend opens the link and taps **Join**, or enters the code in **Race a friend**.
+1. Choose **Race a friend** and **Create room**. Use **Share invite** or **Copy invite link**, or send the eight-character code. Return to the room after sharing and leave the tab open.
+2. Your friend opens the link and taps **Join race**, or pastes the code under **Race a friend** and taps **Join**.
 3. Both riders tap **Ready to race**. Stay in the game during the countdown and descent. You wear white, your rival wears orange, and the distance between you appears above the road.
 4. Finish first or stay on the road when your rival crashes. Tap **Rematch** on both screens to swap lanes and race again. **Leave race** or **Esc** exits the room.
+
+If the host is still sharing, the invite retries briefly. If the connection drops, the host can tap **Reopen room** and the guest can **Rejoin race** with the same code. This starts a fresh race. The tab remembers the room for up to 30 minutes after connecting so the host can reopen it after a reload. Choosing **Leave room** clears it. Switching apps while waiting for your friend to ready up clears your ready status.
 
 Races use the same handling and traffic settings for both riders. You can pass through each other. A race cannot be paused and does not change your solo records. Leaving restores your solo settings.
 
@@ -54,8 +56,8 @@ Creating or joining a room uses [PeerJS Cloud](https://peerjs.com/client/getting
 The model is tuned for play. The footage guided the poses and transitions. Mass, wheel grip, aerodynamics and road gradients are design choices. This is a simplified simulation, and the displayed corner speeds only apply to the game.
 
 - The integrator runs at 120 Hz. It tracks course station, lateral offset, speed, velocity heading relative to the road, body lean and deck yaw relative to the direction of travel.
-- Downhill acceleration depends on the road grade, bank and rider heading. Rolling resistance, carve losses, braking and quadratic aerodynamic drag oppose it. A tuck reduces effective drag area from 0.56 to 0.235 square metres. For a faster arcade response, holding the tuck adds downhill acceleration as the rider lowers into position. It tapers off between 58 and 104 km/h. Braking, sliding or riding onto the shoulder cuts the extra pull. After a slide, hold the tuck as the wheels regain grip to build speed again.
-- With the default settings, holding **W** from the start reaches about 70 km/h after two seconds and 86 km/h after four. Coasting reaches about 47 km/h after four seconds.
+- Downhill acceleration depends on the road grade, bank and rider heading. Rolling resistance, carve losses, braking and quadratic aerodynamic drag oppose it. Effective drag area is 0.35 square metres upright and 0.235 in a tuck. The rider opens up to brake or slide. Gentle carves cost less speed than hard turns. For a faster arcade response, holding the tuck adds downhill acceleration as the rider lowers into position. It tapers off between 58 and 104 km/h. Braking, sliding or riding onto the shoulder cuts the extra pull. After a slide, hold the tuck as the wheels regain grip to build speed again.
+- With the default settings, holding **W** from the start reaches about 70 km/h after two seconds and 86 km/h after four. Upright, steering in the right lane without tucking, the rider reaches about 50 km/h (31 mph) after four seconds and 58 km/h (36 mph) after fifteen. Speed can still fall when the grade eases and drag wins out. The speedometer shows tenths and the current downhill grade during a ride.
 - Lean responds with a damped spring. Grip caps lateral acceleration. Steering assist anticipates bends and supplies some of the required turning force. At zero assist, yaw damping still stabilizes the board.
 - During slides the deck swings across the direction of travel. Grip drops, wheels scrub speed, and the rider plants a glove. Gravel reduces grip. A crash ends the timed run and releases the board from the rider.
 - In the settings panel, lower steering assist for more direct control. Reduce grip to make slides less effective, or raise air resistance to make tucking more important.
@@ -88,6 +90,7 @@ GitHub Actions tests and builds each pull request. A successful build on `main` 
 | src/tilt.js | Motion permission, screen orientation, calibration and steering input |
 | src/pose.js | Shared dimensions, stance and two-bone inverse kinematics |
 | src/rider.js | Rider geometry, clothing, pose transition, deck and wheels |
+| src/quality.js | Touch device detection and adaptive render resolution |
 | src/renderer.js, src/shader.js | Native WebGPU pipelines, WGSL shading and WebGL 2 fallback |
 | src/materials.js, src/assets | Local images, vegetation masks and texture upload |
 | src/finish.js | Speed-dependent blur, bloom and color grading |
@@ -95,7 +98,9 @@ GitHub Actions tests and builds each pull request. A successful build on `main` 
 | src/audio.js | Stereo wind, wheel and slide noise, traffic, impacts and splashes |
 | src/index.html, src/ui.css | Responsive interface and controls |
 
-WebGPU renders filtered directional shadows and a four-sample HDR scene. Two reduced-resolution passes extract highlights and scatter sunlight through gaps in the trees. The final pass applies contact shading from the depth field, peripheral blur, bloom and highlight compression. WebGL 2 uses simpler lighting effects at standard dynamic range. The optional `?gl2` query forces the fallback for testing. The build embeds gl-matrix, PeerJS and its dependencies, Barlow, Barlow Condensed, Inter and their license notices in the HTML.
+The game tries WebGPU first on phones and desktops. Look for **WebGPU · Mobile** or **WebGL 2 · Mobile** in **Ride settings** on your phone. The mobile renderer adjusts resolution to frame times, draws directly to the screen with a single sample and keeps directional shadows. It uses lighter riding meshes, a shorter scenery draw distance and smaller textures. These changes leave the 120 Hz physics and shared traffic schedule intact. Add `?mobile` to test this renderer on desktop.
+
+On desktop, WebGPU renders filtered directional shadows and a four-sample HDR scene. Two reduced-resolution passes extract highlights and scatter sunlight through gaps in the trees. The final pass applies contact shading from the depth field, peripheral blur, bloom and highlight compression. WebGL 2 uses simpler lighting effects at standard dynamic range. The optional `?gl2` query forces the fallback for testing. The build embeds gl-matrix, PeerJS and its dependencies, Barlow, Barlow Condensed, Inter and their license notices in the HTML.
 
 ## Materials
 

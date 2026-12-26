@@ -21,9 +21,9 @@ export function stopping(t) {
   const u = clamp(t, 0, 1.2)
   return carSpeed * u - 5 * u * u
 }
-export function vehicle(s, id) {
-  const m = new Mesh(),
-    r = road(s),
+export function vehicle(s, id, m = new Mesh()) {
+  m.reset()
+  const r = road(s),
     base = r.at(lane, 0.012)
   const x = norm(r.R),
     y = r.U,

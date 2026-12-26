@@ -72,12 +72,22 @@ function warning(m, s, dir, small = false) {
   }
 }
 export const chunkSize = 48
-export function section(index) {
-  let m = new Mesh(),
+export function section(index, mobile = false) {
+  const source = buildSection(index, mobile)
+  let step
+  do {
+    step = source.next()
+  } while (!step.done)
+  return step.value
+}
+// Produce exactly the same mesh when built incrementally ahead of the rider.
+export function* buildSection(index, mobile = false) {
+  let m = new Mesh(mobile),
     r = random(7483 + index * 281),
     start = index * chunkSize,
     end = start + chunkSize
   for (let s = start; s < end; s++) {
+    if (mobile && s > start && s % 4 === 0) yield
     let a = road(s),
       b = road(s + 1),
       w = width
@@ -137,7 +147,7 @@ export function section(index) {
       // Low broken margins, wind-combed patches of oats and occasional blooms.
       const patch = 0.5 + 0.26 * sin(s * 0.43 + d) + 0.23 * sin(s * 1.07 - d)
       const bloom = sin(s * 0.33 + d) + 0.55 * sin(s * 0.73 - d)
-      for (let j = 0; j < 12; j++) {
+      for (let j = 0; j < (mobile ? 7 : 12); j++) {
         const b = road(s + r())
         const x = 4.36 + r() * 2
         const o = b.at(x * d, -0.092 + max(0, x - 5.71) * (d === 1 ? -0.48 : 0.32))
@@ -201,6 +211,7 @@ export function section(index) {
   // Continuous hills and coastal escarpment at a coarser sampling interval.
   for (let s = start; s < end; s += 3)
     for (let d of [-1, 1]) {
+      if (mobile && d === -1 && s % 12 === 0) yield
       let a = ground(s, d),
         b = ground(s + 3, d)
       // Average both derivatives of the height field for continuous lighting.
@@ -224,7 +235,7 @@ export function section(index) {
         for (let u = 0; u < 6; u++) m.data.set(n[u], m.n - 69 + 12 * u)
       }
       m.mat = 0
-      for (let v = 0; v < 5; v++) {
+      for (let v = 0; v < (mobile ? 2 : 5); v++) {
         let u = r()
         for (let j = 1; j < (d > 0 ? 7 : 4); j++) {
           if (d > 0 && (j === 2 || j === 3 || j === 4)) continue
@@ -259,8 +270,8 @@ export function section(index) {
   }
   return m
 }
-export function hills() {
-  const m = new Mesh(),
+export function hills(mobile = false) {
+  const m = new Mesh(mobile),
     r = random(18643)
   m.mat = 6
   // Layered receding headlands, islands and sea stacks.

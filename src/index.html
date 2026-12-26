@@ -40,9 +40,8 @@
  </nav>
 </header>
 <section id="speedometer" aria-label="Speed and slope">
- <div class="speed"><span id="speed">38</span><span id="unit">KM/H</span></div>
- 
- <div class="slope"><span id="slope"></span> descent</div>
+ <div class="speed"><span class="reading"><span id="speed">38</span><span id="tenths"></span></span><span id="unit">km/h</span></div>
+ <div class="slope" title="Downhill grade"><svg class="i" aria-hidden="true"><use href="#grade"/></svg><span id="slope"></span></div>
 </section>
 <section id="course" aria-label="Course progress">
  <svg id="routeMap" viewBox="0 0 154 158">
@@ -100,27 +99,39 @@
 </dialog>
 <div id="raceHud" hidden><span id="gap">Side by side</span><button id="leaveRace">Leave race</button></div>
 <div id="countdown" hidden></div>
-<dialog id="racePanel" aria-labelledby="raceHeading">
+<dialog id="racePanel" aria-labelledby="raceHeading" aria-describedby="raceNote">
  <button id="closeRace" aria-label="Close race room"><svg class="i"><use href="#closeIcon"/></svg></button>
- <div class="raceLabel">Pacific Ridge<span> / </span>2 riders</div>
- <h1 id="raceHeading">Race a friend</h1>
+ <div class="raceLabel">Pacific Ridge<span> / </span><b id="roomRole">2 riders</b></div>
+ <h1 id="raceHeading" tabindex="-1">Race a friend</h1>
  <p id="raceNote" role="status"></p>
  <div id="chooseRace">
-   <button id="createRoom" class="primary">Create room</button>
-   <label for="joinCode">Or join with a code or link</label>
-   <div class="joinRow"><input id="joinCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX"><button id="joinRoom">Join</button></div>
-   <p id="networkNote">Play with someone you trust. PeerJS connects you over WebRTC, which can reveal your IP address to the other rider.</p>
+   <button id="createRoom" class="primary">Create room <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></button>
+   <label for="joinCode">Have an invite?</label>
+   <div class="joinRow"><input id="joinCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Paste link or room code"><button id="joinRoom">Join</button></div>
+ </div>
+ <div id="directRace">
+   <button id="joinInvite" class="primary">Join race <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></button>
  </div>
  <div id="inviteRace">
-   <div id="roomCode"></div>
-   <input id="raceLink" readonly aria-label="Invite link">
+   <div class="raceCode"><span>Room code</span><strong id="roomCode"></strong></div>
+   <button id="shareRace" class="primary" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2m-4 4 4-4 4 4M7 9H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1h-2"/></svg>Share invite</button>
    <button id="copyRace" class="primary">Copy invite link</button>
+   <input id="raceLink" hidden readonly aria-label="Invite link">
+   <div id="waitStatus" role="status">Waiting for your friend</div>
  </div>
  <div id="pairedRace">
-   <div id="rivalReady"></div>
+   <div id="riderList" aria-live="polite">
+     <div><span>You</span><strong id="yourReady">Connected</strong></div>
+     <div><span>Friend</span><strong id="rivalReady">Connected</strong></div>
+   </div>
    <button id="raceReady" class="primary">Ready to race</button>
  </div>
- <div id="raceTilt"></div>
+ <div id="recoverRace">
+   <button id="retryRace" class="primary">Try again</button>
+   <button id="changeRoom">Use a different room</button>
+ </div>
+ <p id="networkNote">Invite someone you trust. PeerJS connects you over WebRTC, which can reveal your IP address to the other rider.</p>
+ <details id="steeringDrawer"><summary>Tilt steering</summary><div id="raceTilt"></div></details>
  <button id="backRace">Back to start</button>
 </dialog>
 <div id="failure" hidden>The graphics device is unavailable. Reload in a WebGPU or WebGL 2 browser.</div>

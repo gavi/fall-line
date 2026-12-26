@@ -124,11 +124,17 @@ nav button:hover,
   align-items: baseline;
   gap: 6px;
 }
-#speed {
+.reading {
+  font-variant-numeric: tabular-nums;
   font-size: clamp(39px, 4.14vw, 77px);
   font-weight: 630;
   line-height: 0.86;
   letter-spacing: -0.069em;
+}
+#tenths {
+  font-size: 0.56em;
+  letter-spacing: -0.05em;
+  font-weight: 530;
 }
 #unit {
   font-size: clamp(13px, 1.23vw, 21px);
@@ -136,9 +142,28 @@ nav button:hover,
   letter-spacing: -0.028em;
 }
 .slope {
-  font-size: 12px;
-  opacity: 0.84;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: clamp(13px, 1.15vw, 19px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.018em;
+  opacity: 0.94;
+}
+.slope .i {
+  width: 1.26em;
+  height: 1.26em;
+  filter: drop-shadow(0 1px 3px #15110988);
+}
+body[data-mode='ready'] .slope {
   display: none;
+}
+@media (max-width: 640px) {
+  .slope {
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 0;
+  }
 }
 .dist {
   right: var(--pad);
@@ -502,7 +527,7 @@ input[type='range'] {
   .speed {
     gap: 6px;
   }
-  #speed {
+  .reading {
     font-size: 36px;
   }
   nav {
@@ -540,6 +565,7 @@ input[type='range'] {
     background: #15131340;
     border-radius: 50%;
     backdrop-filter: blur(10px);
+    transition: transform 0.1s;
     touch-action: none;
   }
   #touch div:first-child button {
@@ -601,7 +627,7 @@ input[type='range'] {
   #routeMap {
     width: 78px;
   }
-  #speed {
+  .reading {
     font-size: 32px;
   }
 }
@@ -790,7 +816,7 @@ body:not(.loaded) #versus {
   backdrop-filter: blur(5px);
 }
 #racePanel h1 {
-  font: 610 31px/1.08 UI;
+  font: 610 clamp(25px, 7.7vw, 30px)/1.08 UI;
   letter-spacing: -0.045em;
   margin: 12px 0 10px;
   text-transform: none;
@@ -830,7 +856,7 @@ body:not(.loaded) #versus {
 #racePanel label {
   display: block;
   font-size: 13px;
-  margin: 9px 0;
+  margin: 22px 0 9px;
 }
 .joinRow {
   display: flex;
@@ -851,15 +877,10 @@ body:not(.loaded) #versus {
 }
 #joinRoom {
   padding: 0 18px;
-  background: #ffffff22;
+  background: #fff2;
+  border: 1px solid #fff3;
+  font-weight: 590;
   border-radius: 12px;
-}
-#roomCode {
-  font: 640 36px/1.25 UI;
-  letter-spacing: 0.05em;
-  text-align: center;
-  margin: 19px 0;
-  user-select: text;
 }
 #networkNote {
   font: 435 12px/1.44 UI;
@@ -877,7 +898,7 @@ body:not(.loaded) #versus {
   border: 0;
   padding: 8px 0;
 }
-#rivalReady:before,
+#riderList span:before,
 #gap:before {
   content: '';
   display: inline-block;
@@ -947,5 +968,139 @@ body.racing #loss {
   #raceHud {
     font-size: 12px;
     gap: 7px;
+  }
+}
+
+#roomRole {
+  font-weight: 620;
+}
+#raceHeading:focus {
+  outline: none;
+}
+#racePanel .primary {
+  gap: 9px;
+}
+#racePanel #copyRace.secondary,
+#changeRoom {
+  width: 100%;
+  border: 1px solid #fff3;
+  border-radius: 14px;
+  min-height: 43px;
+  background: #fff1;
+  font: 550 14px UI;
+  margin: 0 auto 10px;
+}
+#racePanel input::placeholder {
+  color: #d6d3cdad;
+}
+.raceCode,
+#riderList {
+  background: #100e0a4f;
+  border: 1px solid #ffffff21;
+  border-radius: 16px;
+  margin: 16px 0;
+}
+.raceCode {
+  padding: 14px 8px;
+  text-align: center;
+  color: #d6d3cd;
+  font-size: 13px;
+}
+#roomCode {
+  display: block;
+  color: white;
+  font: 630 clamp(25px, 7vw, 33px)/1.21 UI;
+  letter-spacing: 0.05em;
+  margin-top: 5px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#waitStatus {
+  margin: 19px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: 14px;
+}
+#waitStatus::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: #ffcf66;
+  box-shadow: 0 0 0 4px #ffcf6624;
+  border-radius: 50%;
+}
+#riderList {
+  padding: 1px 15px;
+}
+#riderList > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 0;
+  font-size: 14px;
+}
+#riderList > div + div {
+  border-top: 1px solid #fff2;
+}
+#riderList strong {
+  font-size: 13px;
+  font-weight: 510;
+  color: #e0d9cc;
+}
+#riderList strong.ready {
+  color: #adf1be;
+}
+#riderList > div:first-child span::before {
+  background: white;
+}
+#steeringDrawer {
+  margin-top: 15px;
+  border-top: 1px solid #fff2;
+}
+#steeringDrawer summary {
+  cursor: pointer;
+  font: 520 14px UI;
+  padding: 14px 0 4px;
+}
+#steeringDrawer summary::marker {
+  color: #ffdb89;
+}
+#steeringDrawer[open] summary {
+  font-size: 0;
+}
+#steeringDrawer[open] summary:after {
+  content: 'Hide steering controls';
+  font-size: 13px;
+  color: #e0d9cc;
+}
+@media (max-height: 500px) {
+  #racePanel {
+    padding: 16px 22px;
+  }
+  #racePanel h1 {
+    font-size: 25px;
+    margin: 8px 0;
+  }
+  #raceNote {
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  #riderList > div {
+    padding: 9px 0;
+  }
+  #waitStatus {
+    margin: 10px 0;
+  }
+  .raceCode,
+  #riderList {
+    margin: 8px 0;
+  }
+  .raceCode {
+    padding: 6px;
+  }
+  #roomCode {
+    font-size: 23px;
   }
 }

@@ -17,7 +17,7 @@ float plantTile(float mat){
  return floor(mat+.1)-2.;
 }
 `
-const common = `
+const common = (mobile, direct) => `
 float hash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
  q+=vec3(dot(q,q.yzx+vec3(33.33)));
@@ -30,7 +30,7 @@ float noise(vec2 p){
  return mix(mix(hash(a),hash(a+vec2(1.,0.)),f.x),mix(hash(a+vec2(0.,1.)),hash(a+vec2(1.,1.)),f.x),f.y);
 }
 float fbm(vec2 p){
- return .54*noise(p)+.267*noise(2.13*p)+.13*noise(p*4.32)+.063*noise(p*9.12);
+ return ${mobile ? '.66*noise(p)+.34*noise(2.13*p)' : '.54*noise(p)+.267*noise(2.13*p)+.13*noise(p*4.32)+.063*noise(p*9.12)'};
 }
 vec3 haze(float sun){
  return mix(vec3(.60,.712,.833),vec3(1.,.881,.718),sun);
@@ -293,7 +293,23 @@ vec3 surface(vec3 pos,vec3 normIn,vec3 color,vec3 attr,float aa,float shadow,vec
 vec4 finishColor(vec3 color,vec2 coord){
  vec2 v=coord*coord;
  float vignette=1.-.163*dot(v,v);
- return vec4(max(vec3(0.),color*vignette),1.);
+ ${
+   direct
+     ? `
+ vec3 k=max(vec3(0.),color*vignette);
+ vec3 hi=max(vec3(0.),k-vec3(.52));
+ vec3 c=sqrt(k-hi+hi/(vec3(1.)+hi*2.08));
+ ${
+   mobile
+     ? `
+ float lum=dot(c,vec3(.22,.71,.07));
+ c=(mix(vec3(lum),c,1.05)-.25)*1.058+.242;
+ c+=vec3(.018,.021,.028)*(1.-smoothstep(.0,.33,lum));`
+     : ''
+ }
+ return vec4(c,1.);`
+     : 'return vec4(max(vec3(0.),color*vignette),1.);'
+ }
 }
 
 `
@@ -319,7 +335,7 @@ function wg(src) {
     .replace(/\bfloat\b/g, 'f32')
     .replace(/\bvec([234])\b/g, 'vec$1f')
 }
-export const wgsl =
+export const wgsl = (mobile = false) =>
   `
 struct Scene {
  view: mat4x4f, light:mat4x4f, cam:vec4f, R:vec4f, U:vec4f, F:vec4f, sun:vec4f, board:vec4f, palm:vec4f, car:vec4f, subject:vec4f
@@ -330,7 +346,7 @@ struct Scene {
 @group(0) @binding(3) var tiles:texture_2d_array<f32>;
 @group(0) @binding(4) var linearSamp:sampler;
 @group(0) @binding(5) var skyMap:texture_2d<f32>;
-fn tile(p:vec2f,i:i32,m:f32)->vec4f{return textureSampleLevel(tiles,linearSamp,p,i,m);}
+fn tile(p:vec2f,i:i32,m:f32)->vec4f{return textureSampleLevel(tiles,linearSamp,p,i,m${mobile ? '-1.' : ''});}
 fn panorama(p:vec2f)->vec3f{return textureSampleLevel(skyMap,linearSamp,p,0.).rgb;}
 ` +
   wg(vegetation) +
@@ -358,7 +374,7 @@ struct DepthVertex { @builtin(position) clip:vec4f, @location(0) a:vec3f }
  return vec4f(f32((i<<1u)&2u)*2.-1., f32(i&2u)*2.-1.,1.,1.);
 }
 ` +
-  wg(common) +
+  wg(common(mobile, mobile)) +
   `
 fn screen(p:vec4f)->vec2f {
  return p.xy*vec2f(2./params.R.w,-2./params.U.w)+vec2f(-1.,1.);
@@ -366,26 +382,35 @@ fn screen(p:vec4f)->vec2f {
 @fragment fn fsSky(@builtin(position) p:vec4f)->@location(0) vec4f {
  let uv=screen(p);
  let ray=normalize(params.F.xyz+params.R.xyz*uv.x+params.U.xyz*uv.y);
- return vec4f(finishColor(atmosphere(ray),uv).rgb,14.);
+ return vec4f(finishColor(atmosphere(ray),uv).rgb,${mobile ? '1.' : '14.'});
 }
 // Encode cutout coverage in the four MSAA samples. Alpha stores log depth.
-struct SurfaceOut { @location(0) color:vec4f, @builtin(sample_mask) mask:u32 }
-@fragment fn fs(v:Varying)->SurfaceOut {
- let p=(params.light*vec4f(v.p,1.)).xyz;
- let uv=p.xy*vec2f(.5,-.5)+vec2f(.5);
- let bias=.00024+.00073*(1.-abs(dot(v.n,params.sun.xyz)));
- let off=vec2f(.00036,.00015);
- let z=p.z-bias;
- let s=(textureSampleCompareLevel(shadowTex,samp,uv+off,z)+textureSampleCompareLevel(shadowTex,samp,uv-off,z)+textureSampleCompareLevel(shadowTex,samp,uv+vec2f(-off.y,off.x),z)+textureSampleCompareLevel(shadowTex,samp,uv+vec2f(off.y,-off.x),z))*.25;
- let shadow=mix(s,1.,smoothstep(.87,.995,max(abs(p.x),abs(p.y))));
+${mobile ? '' : 'struct SurfaceOut { @location(0) color:vec4f, @builtin(sample_mask) mask:u32 }'}
+@fragment fn fs(v:Varying)->${mobile ? '@location(0) vec4f' : 'SurfaceOut'} {
  let wd=fwidth(v.a.yz);
  if(v.p.y < 0.){discard;}
  let leaves=foliage(v.p,v.a,max(0.,log2(max(.001,max(wd.x,wd.y))*660.)));
- let count=u32(leaves.a*4.+.5);
- if(count==0u){discard;}
+ ${mobile ? 'if(leaves.a<.46){discard;}' : 'let count=u32(leaves.a*4.+.5); if(count==0u){discard;}'}
+ let p=(params.light*vec4f(v.p,1.)).xyz;
+ let uv=p.xy*vec2f(.5,-.5)+vec2f(.5);
+ let bias=.00024+.00073*(1.-abs(dot(v.n,params.sun.xyz)));
+ let z=p.z-bias;
+ ${
+   mobile
+     ? 'let s=textureSampleCompareLevel(shadowTex,samp,uv,z);'
+     : ` let off=vec2f(.00036,.00015);
+ let s=(textureSampleCompareLevel(shadowTex,samp,uv+off,z)+textureSampleCompareLevel(shadowTex,samp,uv-off,z)+textureSampleCompareLevel(shadowTex,samp,uv+vec2f(-off.y,off.x),z)+textureSampleCompareLevel(shadowTex,samp,uv+vec2f(off.y,-off.x),z))*.25;
+`
+ }
+ let shadow=mix(s,1.,smoothstep(.87,.995,max(abs(p.x),abs(p.y))));
  let c=surface(v.p,v.n,v.c,v.a,min(.12,wd.x),shadow,leaves);
+ ${
+   mobile
+     ? 'return finishColor(c,screen(v.clip));'
+     : `
  let coverage=array<u32,5>(0u,1u,9u,13u,15u);
- return SurfaceOut(vec4f(finishColor(c,screen(v.clip)).rgb,log2(1.+distance(v.p,params.cam.xyz))),coverage[count]);
+ return SurfaceOut(vec4f(finishColor(c,screen(v.clip)).rgb,log2(1.+distance(v.p,params.cam.xyz))),coverage[count]);`
+ }
 }
 `
 const header =
@@ -396,48 +421,44 @@ layout(std140) uniform Scene {
  mat4 view; mat4 light; vec4 cam; vec4 R; vec4 U; vec4 F; vec4 sun; vec4 board; vec4 palm; vec4 car; vec4 subject;
 }params;
 ` + vegetation
-export const glsl = ['shadow', 'main', 'sky'].map((name, i) => [
-  header +
-    `
+export const glsl = (mobile = false) =>
+  ['shadow', 'main', 'sky'].map((name, i) => [
+    header +
+      `
  layout(location=0)in vec3 pos;layout(location=1)in vec3 nor;layout(location=2)in vec3 color;layout(location=3)in vec3 attr;
  out vec3 p,n,c,a;
  void main(){` +
-    [
-      'gl_Position=params.light*vec4(sway(pos,attr),1.);a=attr;',
-      'p=sway(pos,attr);gl_Position=params.view*vec4(p,1.);n=nor;c=color;a=attr;',
-      'gl_Position=vec4(float((gl_VertexID<<1)&2)*2.-1.,float(gl_VertexID&2)*2.-1.,1.,1.);',
-    ][i] +
-    '}',
-  header +
-    `
+      [
+        'gl_Position=params.light*vec4(sway(pos,attr),1.);a=attr;',
+        'p=sway(pos,attr);gl_Position=params.view*vec4(p,1.);n=nor;c=color;a=attr;',
+        'gl_Position=vec4(float((gl_VertexID<<1)&2)*2.-1.,float(gl_VertexID&2)*2.-1.,1.,1.);',
+      ][i] +
+      '}',
+    header +
+      `
  uniform sampler2DShadow tex;
  uniform highp sampler2DArray tiles;
  uniform sampler2D skyMap;
- vec4 tile(vec2 p,int i,float m){return textureLod(tiles,vec3(p,float(i)),m);}
+ vec4 tile(vec2 p,int i,float m){return textureLod(tiles,vec3(p,float(i)),m${mobile ? '-1.' : ''});}
  vec3 panorama(vec2 p){return textureLod(skyMap,p,0.).rgb;}
  float atan2(float x,float y){return atan(x,y);}
  in vec3 p,n,c,a;
  out vec4 frag;
  ` +
-    common.replace(
-      'return vec4(max(vec3(0.),color*vignette),1.);',
-      `vec3 k=max(vec3(0.),color*vignette);
-    vec3 hi=max(vec3(0.),k-vec3(.52));
-    return vec4(sqrt(k-hi+hi/(vec3(1.)+hi*2.08)),1.);`,
-    ) +
-    `
+      common(mobile, true) +
+      `
  void main(){
  vec2 coord=2.*gl_FragCoord.xy/vec2(params.R.w,params.U.w)-1.;` +
-    [
-      'if(a.x>6.5&&a.x<9.5&&tile(a.yz,int(plantTile(a.x)),2.).a<.37)discard;',
-      `vec3 q=(params.light*vec4(p,1.)).xyz;
+      [
+        'if(a.x>6.5&&a.x<9.5&&tile(a.yz,int(plantTile(a.x)),2.).a<.37)discard;',
+        `vec3 q=(params.light*vec4(p,1.)).xyz;
  float bias=.00024+.00073*(1.-abs(dot(n,params.sun.xyz)));
  float s=texture(tex,q*.5+vec3(.5,.5,.5-bias));
  float shadow=mix(s,1.,smoothstep(.87,.995,max(abs(q.x),abs(q.y))));
  vec2 wd=fwidth(a.yz);if(p.y<0.)discard;vec4 leaves=foliage(p,a,max(0.,log2(max(.001,max(wd.x,wd.y))*660.)));
  if(leaves.a<.46)discard;
  frag=finishColor(surface(p,n,c,a,min(.12,wd.x),shadow,leaves),coord);`,
-      'frag=finishColor(atmosphere(normalize(params.F.xyz+params.R.xyz*coord.x+params.U.xyz*coord.y)),coord);',
-    ][i] +
-    '}',
-])
+        'frag=finishColor(atmosphere(normalize(params.F.xyz+params.R.xyz*coord.x+params.U.xyz*coord.y)),coord);',
+      ][i] +
+      '}',
+  ])

@@ -1,11 +1,11 @@
 import { gpuFilm, glFilm } from './finish.js'
 import { images, gpuImages, glImages } from './materials.js'
 import { mat4 } from 'gl-matrix'
-import { shift, mul, norm, cross, add, up, tan, min, max, sqrt } from './mesh.js'
+import { shift, mul, norm, cross, add, up, tan, max } from './mesh.js'
 import { wgsl, glsl } from './shader.js'
-const shadowSize = 2048
+import { phoneGraphics, Resolution } from './quality.js'
 const sun = norm([0.426, 0.171, -0.904])
-function uniforms(canvas, cam, gpu) {
+function uniforms(canvas, cam, gpu, shadowSize) {
   const { width: w, height: h } = canvas,
     aspect = w / h,
     ratio = tan(cam.fov / 2)
@@ -41,10 +41,10 @@ function uniforms(canvas, cam, gpu) {
   if (cam.subject) params.set(cam.subject, 64)
   return params
 }
-function resize(canvas) {
+function resize(canvas, resolution) {
   let x = innerWidth,
     y = innerHeight,
-    k = min(devicePixelRatio, 2, sqrt(2480000 / (x * y)))
+    k = resolution.scale(x, y, devicePixelRatio)
   let w = max(1, Math.round(x * k)),
     h = max(1, Math.round(y * k))
   if (w === canvas.width && h === canvas.height) return false
@@ -53,11 +53,13 @@ function resize(canvas) {
   return true
 }
 export async function renderer(canvas) {
-  const maps = await images()
+  const mobile = phoneGraphics(window) || new URLSearchParams(location.search).has('mobile')
+  const config = { mobile, resolution: new Resolution(mobile), shadowSize: mobile ? 1024 : 2048 }
+  const maps = await images(mobile)
   if (navigator.gpu && !location.search.includes('gl2')) {
     try {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-      if (adapter) return await webGPU(canvas, await adapter.requestDevice(), maps)
+      if (adapter) return await webGPU(canvas, await adapter.requestDevice(), maps, config)
     } catch (e) {
       console.error('WebGPU failed', e)
     }
@@ -65,9 +67,9 @@ export async function renderer(canvas) {
   // A canvas that acquired a WebGPU context cannot be re-used for WebGL.
   let alt = canvas.cloneNode()
   canvas.replaceWith(alt)
-  return webGL(alt, maps)
+  return webGL(alt, maps, config)
 }
-async function webGPU(canvas, d, maps) {
+async function webGPU(canvas, d, maps, { mobile, shadowSize, resolution }) {
   const ctx = canvas.getContext('webgpu'),
     format = navigator.gpu.getPreferredCanvasFormat()
   ctx.configure({ device: d, format, alphaMode: 'opaque' })
@@ -76,7 +78,7 @@ async function webGPU(canvas, d, maps) {
     document.querySelector('#failure').hidden = false
   })
   const assets = gpuImages(d, maps)
-  let module = d.createShaderModule({ code: wgsl })
+  let module = d.createShaderModule({ code: wgsl(mobile) })
   if (module.getCompilationInfo) {
     let info = await module.getCompilationInfo()
     for (let msg of info.messages) if (msg.type === 'error') throw Error(msg.lineNum + ' ' + msg.message)
@@ -106,10 +108,15 @@ async function webGPU(canvas, d, maps) {
         depthWriteEnabled: i !== 2,
         depthCompare: i === 2 ? 'less-equal' : 'less',
       },
-      multisample: { count: i ? 4 : 1 },
+      multisample: { count: i && !mobile ? 4 : 1 },
     }
     if (!i) desc.fragment = { module, entryPoint: 'fsShadow', targets: [] }
-    if (i) desc.fragment = { module, entryPoint: 'fs' + name, targets: [{ format: 'rgba16float' }] }
+    if (i)
+      desc.fragment = {
+        module,
+        entryPoint: 'fs' + name,
+        targets: [{ format: mobile ? format : 'rgba16float' }],
+      }
     return d.createRenderPipelineAsync(desc)
   })
   let pipes = await Promise.all(builders)
@@ -123,10 +130,18 @@ async function webGPU(canvas, d, maps) {
         ),
     }),
   )
-  const film = await gpuFilm(d, format, uniformsBuf)
-  let color, depth
+  const film = mobile ? null : await gpuFilm(d, format, uniformsBuf)
+  let color,
+    depth,
+    pending = 0
   return {
-    name: 'WebGPU',
+    // A slow GPU must not build up a backlog of obsolete input frames.
+    get busy() {
+      return pending >= 2
+    },
+    name: mobile ? 'WebGPU · Mobile' : 'WebGPU',
+    mobile,
+    resolution,
     upload(mesh, old) {
       let arr = mesh.array(),
         size = arr.byteLength
@@ -146,26 +161,29 @@ async function webGPU(canvas, d, maps) {
       o.buf.destroy()
     },
     draw(cam, world, near) {
-      if (resize(canvas) || !color) {
+      if (resize(canvas, resolution) || !depth) {
         color?.destroy()
         depth?.destroy()
         let size = [canvas.width, canvas.height]
-        film.resize(size)
-        color = texture(size, 'rgba16float', 4)
-        depth = texture(size, 'depth24plus', 4)
+        if (film) {
+          film.resize(size)
+          color = texture(size, 'rgba16float', 4)
+        }
+        depth = texture(size, 'depth24plus', mobile ? 1 : 4)
       }
-      d.queue.writeBuffer(uniformsBuf, 0, uniforms(canvas, cam, true))
+      d.queue.writeBuffer(uniformsBuf, 0, uniforms(canvas, cam, true, shadowSize))
+      const target = ctx.getCurrentTexture().createView()
       let cmd = d.createCommandEncoder()
       for (let i = 0; i < 2; i++) {
         let pass = cmd.beginRenderPass({
           colorAttachments: i
             ? [
                 {
-                  view: color.createView(),
-                  resolveTarget: film.view,
+                  view: mobile ? target : color.createView(),
+                  resolveTarget: film?.view,
                   clearValue: [0, 0, 0, 1],
                   loadOp: 'clear',
-                  storeOp: 'discard',
+                  storeOp: mobile ? 'store' : 'discard',
                 },
               ]
             : [],
@@ -189,15 +207,22 @@ async function webGPU(canvas, d, maps) {
         }
         pass.end()
       }
-      film.run(cmd, ctx.getCurrentTexture().createView())
+      film?.run(cmd, target)
       d.queue.submit([cmd.finish()])
+      if (mobile && d.queue.onSubmittedWorkDone) {
+        pending++
+        const done = () => {
+          pending--
+        }
+        d.queue.onSubmittedWorkDone().then(done, done)
+      }
     },
   }
 }
-function webGL(canvas, maps) {
+function webGL(canvas, maps, { mobile, shadowSize, resolution }) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false })
   if (!gl) throw Error('No graphics context')
-  let programs = glsl.map((sources) => {
+  let programs = glsl(mobile).map((sources) => {
     let p = gl.createProgram()
     sources.forEach((text, i) => {
       let s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)
@@ -214,7 +239,7 @@ function webGL(canvas, maps) {
   glImages(gl, maps, programs)
   let buf = gl.createBuffer()
   gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, buf)
-  const film = glFilm(gl)
+  const film = mobile ? null : glFilm(gl)
   const tex = gl.createTexture(),
     t = gl.TEXTURE_2D
   gl.bindTexture(t, tex)
@@ -232,7 +257,9 @@ function webGL(canvas, maps) {
   gl.enable(gl.DEPTH_TEST)
   gl.depthFunc(gl.LEQUAL)
   return {
-    name: 'WebGL 2',
+    name: mobile ? 'WebGL 2 · Mobile' : 'WebGL 2',
+    mobile,
+    resolution,
     upload(mesh, old) {
       let data = mesh.array(),
         buf = old?.buf || gl.createBuffer()
@@ -244,13 +271,13 @@ function webGL(canvas, maps) {
       gl.deleteBuffer(o.buf)
     },
     draw(cam, world, near) {
-      resize(canvas)
+      resize(canvas, resolution)
       gl.bindBuffer(gl.UNIFORM_BUFFER, buf)
-      gl.bufferData(gl.UNIFORM_BUFFER, uniforms(canvas, cam, false), gl.DYNAMIC_DRAW)
+      gl.bufferData(gl.UNIFORM_BUFFER, uniforms(canvas, cam, false, shadowSize), gl.DYNAMIC_DRAW)
       for (let i = 0; i < 2; i++) {
         gl.useProgram(programs[i])
-        if (i) film.begin(canvas.width, canvas.height)
-        else gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+        if (i && film) film.begin(canvas.width, canvas.height)
+        else gl.bindFramebuffer(gl.FRAMEBUFFER, i ? null : fb)
         gl.bindTexture(t, i ? tex : null)
         gl.viewport(0, 0, i ? canvas.width : shadowSize, i ? canvas.height : shadowSize)
         gl.clear(gl.DEPTH_BUFFER_BIT | (i ? gl.COLOR_BUFFER_BIT : 0))
@@ -266,7 +293,7 @@ function webGL(canvas, maps) {
       for (let j = 0; j < 4; j++) gl.disableVertexAttribArray(j)
       gl.useProgram(programs[2])
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      film.end(canvas.width, canvas.height, cam.speed)
+      film?.end(canvas.width, canvas.height, cam.speed)
     },
   }
 }

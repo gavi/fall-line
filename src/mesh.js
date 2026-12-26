@@ -30,8 +30,13 @@ export const shade = (c, v) => mul(rgb(c), v)
 const zero = [0, 0, 0]
 // 12 floats per vertex: position, face normal, pigment, material id and UV
 export class Mesh {
-  constructor() {
+  constructor(mobile = false) {
+    this.mobile = mobile
     this.data = new Float32Array(12 * 1024)
+    this.reset()
+  }
+  reset() {
+    this.contact = null
     this.n = 0
     this.map = null
     this.mat = 0
@@ -96,6 +101,7 @@ export class Mesh {
     this.quad(A, D, H, E, col)
   }
   tube(a, b, r, s, col, n = 8, axis = null, scale = 1) {
+    if (this.mobile) n = max(3, Math.round(n * 0.6))
     let w = norm(sub(b, a)),
       v = norm(cross(w, axis || (abs(w[0]) > 0.95 ? up : right))),
       u = cross(v, w)
@@ -115,6 +121,7 @@ export class Mesh {
   }
   // horizontal cross sections, each [y, radiusX, radiusZ, centerX, centerZ, colorToNext, rotation]
   loft(rows, n = 12) {
+    if (this.mobile) n = max(6, Math.round(n * 0.62))
     let old, prev
     for (let k = 0; k < rows.length; k++) {
       let [y, x, z, cx = 0, cz = 0, col = 0, ang = 0] = rows[k],
@@ -135,6 +142,10 @@ export class Mesh {
     }
   }
   oval(o, rx, ry, rz, col, n = 9, l = 6, rough = 0, rng = Math.random) {
+    if (this.mobile) {
+      n = max(4, Math.round(n * 0.6))
+      l = max(2, Math.round(l * 0.6))
+    }
     let old
     for (let i = 0; i <= l; i++) {
       let t = PI * (i / l - 0.5),

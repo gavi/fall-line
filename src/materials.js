@@ -168,7 +168,7 @@ function grasses(flowers = false) {
   }
   return g.canvas
 }
-export async function images() {
+export async function images(mobile = false) {
   const files = await Promise.all(
     [asphalt, rock, normals, dry, aerial, sky].map(async (src) => {
       const im = new Image()
@@ -178,7 +178,15 @@ export async function images() {
     }),
   )
   const panorama = files.pop()
-  return { panorama, tiles: [...files, crown(933), grasses(), crown(456, true), grasses(true)] }
+  const tiles = [...files, crown(933), grasses(), crown(456, true), grasses(true)]
+  if (mobile) {
+    for (let i = 0; i < tiles.length; i++) {
+      const g = sheet(512)
+      g.drawImage(tiles[i], 0, 0, 512, 512)
+      tiles[i] = g.canvas
+    }
+  }
+  return { panorama, tiles }
 }
 export function gpuImages(d, { panorama, tiles }) {
   function texture(list, levels) {
@@ -209,7 +217,7 @@ export function gpuImages(d, { panorama, tiles }) {
     return tex.createView()
   }
   return [
-    texture(tiles, 11),
+    texture(tiles, 1 + Math.log2(tiles[0].width)),
     d.createSampler({
       magFilter: 'linear',
       minFilter: 'linear',
@@ -224,9 +232,10 @@ export function glImages(gl, { panorama, tiles }, programs) {
   gl.activeTexture(gl.TEXTURE1)
   const array = gl.TEXTURE_2D_ARRAY
   gl.bindTexture(array, gl.createTexture())
-  gl.texStorage3D(array, 11, gl.RGBA8, 1024, 1024, tiles.length)
+  const size = tiles[0].width
+  gl.texStorage3D(array, 1 + Math.log2(size), gl.RGBA8, size, size, tiles.length)
   tiles.forEach((img, i) =>
-    gl.texSubImage3D(array, 0, 0, 0, i, 1024, 1024, 1, gl.RGBA, gl.UNSIGNED_BYTE, img),
+    gl.texSubImage3D(array, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, img),
   )
   gl.generateMipmap(array)
   gl.texParameteri(array, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)

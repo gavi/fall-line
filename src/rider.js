@@ -167,6 +167,7 @@ function helmet(m) {
 // Surface rings share smooth normals across rows. Each profile allows its
 // own taper, folds and cross section instead of a stack of capped tubes.
 function sweep(m, rings, count, material) {
+  if (m.mobile) count = 10
   let previous
   for (let i = 0; i < rings.length; i++) {
     const [center, x, z, rx, rz, shade, folds = 0] = rings[i]
@@ -218,7 +219,9 @@ function sleeve(m, loop, d, dir) {
     const spin = cross(axis, v)
     return shift(add(v, spin), cross(axis, spin), 1 / (1 + dot(out, dir)))
   }
-  const steps = [0, 0.13, 0.26, 0.39, 0.52, 0.65, 0.78, 0.9, 1, 1.15, 1.31, 1.43, 1.465, 1.51, 1.49]
+  const steps = m.mobile
+    ? [0, 0.26, 0.52, 0.78, 1, 1.31, 1.43, 1.465, 1.51, 1.49]
+    : [0, 0.13, 0.26, 0.39, 0.52, 0.65, 0.78, 0.9, 1, 1.15, 1.31, 1.43, 1.465, 1.51, 1.49]
   const rings = steps.map((t) =>
     loop.map(({ pos, angle }) => {
       const c = cos(angle),
@@ -237,11 +240,7 @@ function sleeve(m, loop, d, dir) {
       a[1] += mix(-0.006, 0.036, under) * abs(c)
       a[2] -= d * s * 0.016
       const b = shift(shift(end, dir, -mix(0.083, 0.034, under)), radial, mix(0.023, 0.004, under))
-      const point = lerp(
-        lerp(lerp(pos, a, t), lerp(a, b, t), t),
-        lerp(lerp(a, b, t), lerp(b, end, t), t),
-        t,
-      )
+      const point = lerp(lerp(lerp(pos, a, t), lerp(a, b, t), t), lerp(lerp(a, b, t), lerp(b, end, t), t), t)
       const crease = sin(7 * angle - 3 * t + d) * 0.004 + sin(10 * angle + t) * 0.0018
       return shift(point, radial, crease * sin(Math.PI * t))
     }),
@@ -282,10 +281,10 @@ function jersey(m, clock, lower, arms) {
   ]
   // Remove two side panels between the armpits and the collar. Each
   // sleeve starts on the exact boundary of its opening, in shirt space.
-  const count = 48,
+  const count = m.mobile ? 32 : 48,
     bottom = 8,
     top = 14,
-    radius = 6
+    radius = count / 8
   function at(u, i) {
     const [y, w, r, offset] = rows[i],
       t = (y + 0.092) / 0.644,
@@ -399,8 +398,9 @@ function arm(m, a, b, w, d, hand) {
   section(lerp(a, b, 0.712), upper, 0.055, 0.056)
   const approach = shift(b, upper, -0.056),
     depart = shift(b, fore, 0.056)
-  for (let k = 0; k <= 8; k++) {
-    const t = k / 8,
+  const elbowSteps = m.mobile ? 4 : 8
+  for (let k = 0; k <= elbowSteps; k++) {
+    const t = k / elbowSteps,
       curve = sin(t * Math.PI)
     const center = lerp(lerp(approach, b, t), lerp(b, depart, t), t)
     const tangent = norm(lerp(upper, fore, t))
@@ -455,13 +455,56 @@ function glove(m, w, hand, d) {
   m.tube([-0.032 * d, 0, -0.035], [-0.067 * d, -0.014, -0.089], 0.022, 0.013, ink, 8)
   m.map = base
 }
+// The riding mesh keeps its vertex order while the pose changes. Record
+// groups of shared corners once, then recalculate the normals in place.
+// Falling uses a separate vertex order, so it keeps the general smoother.
+function smoothRide(m) {
+  const v = m.data
+  if (!m.groups || m.groupSize !== m.n) {
+    const groups = new Map()
+    for (let i = 0; i < m.n; i += 12) {
+      if (v[i + 9] < 2) continue
+      const key = v[i] + ',' + v[i + 1] + ',' + v[i + 2]
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(i + 3)
+    }
+    const packed = []
+    for (const group of groups.values()) if (group.length > 1) packed.push(group.length, ...group)
+    m.groups = new Uint32Array(packed)
+    m.groupSize = m.n
+  }
+  const groups = m.groups
+  for (let j = 0; j < groups.length;) {
+    const end = j + 1 + groups[j]
+    let x = 0,
+      y = 0,
+      z = 0
+    for (let k = ++j; k < end; k++) {
+      const i = groups[k]
+      x += v[i]
+      y += v[i + 1]
+      z += v[i + 2]
+    }
+    const scale = 1 / (sqrt(x * x + y * y + z * z) || 1)
+    x *= scale
+    y *= scale
+    z *= scale
+    for (; j < end; j++) {
+      const i = groups[j]
+      if (v[i] * x + v[i + 1] * y + v[i + 2] * z > 0.52) {
+        v[i] = x
+        v[i + 1] = y
+        v[i + 2] = z
+      }
+    }
+  }
+}
 function smoothRider(m) {
   const v = m.data,
     normals = new Map()
   for (let i = 0; i < m.n; i += 12) {
     if (v[i + 9] < 2) continue
-    let id =
-      (Math.round(v[i] * 800) * 4096 + Math.round(v[i + 1] * 800)) * 4096 + Math.round(v[i + 2] * 800)
+    let id = (Math.round(v[i] * 800) * 4096 + Math.round(v[i + 1] * 800)) * 4096 + Math.round(v[i + 2] * 800)
     const a = normals.get(id)
     if (a) {
       a[0] += v[i + 3]
@@ -611,18 +654,19 @@ export function releasePose(p, clock, frame) {
   }
   return { j, align, blend }
 }
-export function rider(p, clock) {
-  const m = new Mesh(),
-    { map } = boardFrame(p)
+export function rider(p, clock, m = new Mesh()) {
+  m.reset()
+  const { map } = boardFrame(p)
   m.map = map
   deck(m, p.lean)
   const pose = skatingPose(p, clock)
   drawBody(m, pose.j, clock, pose)
-  smoothRider(m)
+  if (m.mobile) smoothRide(m)
+  else smoothRider(m)
   return m
 }
-export function fallingRider(j, clock, pose) {
-  const m = new Mesh()
+export function fallingRider(j, clock, pose, m = new Mesh()) {
+  m.reset()
   drawBody(m, j, clock, pose)
   const center = lerp(j.nose, j.tail, 0.5)
   const f = norm(sub(j.nose, j.tail)),

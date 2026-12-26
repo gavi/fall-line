@@ -6,7 +6,7 @@ import { section, chunkSize } from '../src/world.js'
 import { Fall } from '../src/fall.js'
 import { collision, vehicle, upcoming } from '../src/traffic.js'
 import { ground, Terrain, railAt } from '../src/terrain.js'
-import { sub, norm, dot, up, lerp, shift, cross } from '../src/mesh.js'
+import { Mesh, sub, norm, dot, up, lerp, shift, cross } from '../src/mesh.js'
 import { rider, boardFrame } from '../src/rider.js'
 import { skatingPose, body, len } from '../src/pose.js'
 const step = 1 / 120
@@ -37,8 +37,37 @@ test('tucking reduces drag, and the resistance control changes speed', () => {
   const compact = advance(new Ride(), 4, { tuck: true })
   const highDrag = advance(new Ride(), 4, {}, { drag: 1.45 })
   assert.equal(compact.crash, null)
-  assert.ok(plain.v * 3.6 > 46 && plain.v * 3.6 < 48)
+  assert.ok(plain.v * 3.6 > 49 && plain.v * 3.6 < 52)
   assert.ok(compact.v > plain.v + 1 && highDrag.v < plain.v)
+})
+test('upright coasting carries speed through the opening bends with steering alone', () => {
+  const p = new Ride()
+  const mph = () => p.v * 2.23694
+  const speeds = []
+  for (let i = 1; i <= 25 * 120; i++) {
+    // Follow the right lane past the first car without using the tuck.
+    const steer = Math.max(-1, Math.min(1, (1.2 - p.x) * 0.36 - p.heading * 1.3))
+    p.step(step, { ...coast, steer }, baseline)
+    if (i % (5 * 120) === 0) speeds.push(mph())
+  }
+  assert.equal(p.crash, null)
+  assert.equal(p.tuck, 0)
+  const [five, ten, fifteen, , twentyFive] = speeds
+  assert.ok(five > 31 && ten > 33)
+  assert.ok(fifteen > ten + 1 && twentyFive > fifteen + 3)
+  assert.ok(twentyFive > 39 && twentyFive < 42)
+})
+test('the same upright rider gains speed on a steep pitch and slows when the grade eases', () => {
+  function acceleration(s, mph) {
+    const v = mph / 2.23694
+    const p = Object.assign(new Ride(), { s, v, x: 0, heading: 0, lean: 0 })
+    advance(p, step)
+    return (p.v - v) / step
+  }
+  // Near-straight sections at 14.1%, 10.3% and 5.3% grade.
+  assert.ok(acceleration(140, 29) > 0.35)
+  assert.ok(acceleration(43, 40) > 0.3)
+  assert.ok(acceleration(509, 40) < -0.3)
 })
 test('a sustained tuck builds speed progressively through the opening bends', () => {
   const p = new Ride()
@@ -225,8 +254,8 @@ test('the rear glove trails the hip and either glove can take the slide', () => 
   }
 })
 test('the shirt is connected with openings only at the neck, hem and cuffs', () => {
-  for (const stance of [{}, { tuck: 1 }, { slide: 1, hand: -1 }, { slide: 1, hand: 1 }]) {
-    const data = rider({ ...new Ride(), ...stance }, 1).array()
+  for (const mobile of [false,true]) for (const stance of [{}, { tuck: 1 }, { slide: 1, hand: -1 }, { slide: 1, hand: 1 }]) {
+    const data = rider({ ...new Ride(), ...stance }, 1, new Mesh(mobile)).array()
     const edges = new Map(),
       points = new Map()
     const point = (i) => {
@@ -268,7 +297,7 @@ test('the shirt is connected with openings only at the neck, hem and cuffs', () 
     }
     assert.deepEqual(
       loops.sort((a, b) => a - b),
-      [36, 36, 48, 48],
+      mobile ? [28,28,32,32] : [36, 36, 48, 48],
     )
   }
 })

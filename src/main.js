@@ -22,7 +22,7 @@ import {
 } from './mesh.js'
 import { renderer } from './renderer.js'
 import { road, length, gates } from './road.js'
-import { section, chunkSize, hills } from './world.js'
+import { section, buildSection, chunkSize, hills } from './world.js'
 import { Ride, baseline } from './ride.js'
 import { rider, boardFrame } from './rider.js'
 const $ = (id) => document.getElementById(id)
@@ -88,20 +88,35 @@ function camera() {
     fov: (fov * PI) / 180,
   }
 }
+let nextSection
+let riderBuffer, carBuffer, rivalBuffer
 function render() {
   let i = Math.floor(p.s / chunkSize),
     world = [],
     near = []
+  const last = min(i + (gfx.mobile ? 4 : 9), 57)
   for (let [j, o] of chunks)
-    if (j < i - 1 || j > i + 9) {
+    if (j < i - 1 || j > last + (gfx.mobile ? 1 : 0)) {
       gfx.free(o)
       chunks.delete(j)
     }
-  for (let j = i - 1; j <= min(i + 9, 57); j++) {
-    if (!chunks.has(j)) chunks.set(j, gfx.upload(section(j)))
+  for (let j = i - 1; j <= last; j++) {
+    if (!chunks.has(j)) chunks.set(j, gfx.upload(section(j, gfx.mobile)))
     let o = chunks.get(j)
     world.push(o)
     if (j <= i + 1) near.push(o)
+  }
+  // Upload one extra chunk before it comes into range. Do a few metres
+  // per frame to avoid a CPU spike every time a new bend appears.
+  if (gfx.mobile && !fall && last < 57 && !chunks.has(last + 1)) {
+    if (nextSection?.index !== last + 1) {
+      nextSection = { index: last + 1, source: buildSection(last + 1, true) }
+    }
+    const step = nextSection.source.next()
+    if (step.done) {
+      chunks.set(nextSection.index, gfx.upload(step.value))
+      nextSection = null
+    }
   }
   const tease = Math.exp(-focus * 6)
   const preview =
@@ -114,7 +129,7 @@ function render() {
           hand: -1,
         }
       : p
-  const posed = fall ? fall.mesh(clock) : rider(preview, clock),
+  const posed = fall ? fall.mesh(clock, riderBuffer) : rider(preview, clock, riderBuffer),
     board = boardFrame(preview)
   person = gfx.upload(posed, person)
   near.push(person)
@@ -124,7 +139,7 @@ function render() {
     // Hide an overlapping rival in the chase camera instead of blocking the player.
     const apart = Math.abs(rival.x - p.x) > 0.62 || rival.s > p.s + 1.15
     if (apart || (cam === 2 && rival.s > p.s + 0.7)) {
-      const other = rider(rival, clock)
+      const other = rider(rival, clock, rivalBuffer)
       for (let i = 0; i < other.n; i += 12)
         if (other.data[i + 9] === 12) {
           other.data[i + 6] = 1
@@ -139,7 +154,7 @@ function render() {
   const car = fall ? carAtImpact : upcoming(p.s, p.time)
   const carS = car.s - (fall?.traffic ? stopping(fall.time) : fall ? 12 * fall.time : 0)
   if (setup.traffic && carS - p.s < 245 && carS > p.s - 35 && carS < 2815) {
-    carMesh = gfx.upload(vehicle(carS, car.id), carMesh)
+    carMesh = gfx.upload(vehicle(carS, car.id, carBuffer), carMesh)
     world.push(carMesh)
     if (carS < p.s + 65) near.push(carMesh)
   }
@@ -179,7 +194,8 @@ const save = (key, value) => {
     localStorage.setItem('fallline1.' + key, value)
   } catch {}
 }
-const speed = (v) => Math.round(v * (mph ? 2.23694 : 3.6))
+const displaySpeed = (v) => v * (mph ? 2.23694 : 3.6)
+const speed = (v) => Math.round(displaySpeed(v))
 const unit = () => (mph ? 'mph' : 'km/h')
 function time(seconds) {
   let cs = Math.floor(seconds * 100)
@@ -196,7 +212,7 @@ function message(text) {
 }
 function routeMap() {
   // A rolling view of the next 316 m, with increased lateral scale.
-  const n = Math.floor(p.s)
+  const n = gfx.mobile ? Math.floor(p.s / 3) * 3 : Math.floor(p.s)
   if (n === mapIndex) return
   mapIndex = n
   const from = max(0, min(length - 340, n - 24)),
@@ -256,13 +272,23 @@ function turnCue() {
     cue.classList.toggle('hot', p.v > limit)
   }
 }
+function updateText(id, text) {
+  const el = $(id)
+  if (el.textContent !== text) el.textContent = text
+}
 function hud() {
-  $('speed').textContent = speed(p.v)
-  $('unit').textContent = unit()
-  $('slope').textContent = (road(p.s).grade * 100).toFixed(1) + '%'
+  // Keep tenths on the live gauge so small changes on rolling grades are visible.
+  const [whole, decimal] = displaySpeed(p.v)
+    .toFixed(mode === 'ready' ? 0 : 1)
+    .split('.')
+  updateText('speed', whole)
+  updateText('tenths', decimal ? '.' + decimal : '')
+  updateText('unit', unit())
+  updateText('slope', (road(p.s).grade * 100).toFixed(1) + '%')
   $('time').textContent = time(p.time)
-  $('dist').textContent = (p.s / 1000).toFixed(2)
-  $('stance').textContent =
+  updateText('dist', (p.s / 1000).toFixed(2))
+  updateText(
+    'stance',
     p.edge > 0.2
       ? 'On the shoulder'
       : p.slide > 0.32
@@ -273,7 +299,8 @@ function hud() {
             ? 'Tuck'
             : p.load > 0.94
               ? 'Grip limit'
-              : ''
+              : '',
+  )
   routeMap()
   turnCue()
 }
@@ -296,6 +323,7 @@ function setMode(value) {
   mode = value
   document.body.dataset.mode = value
   if (value !== 'running') release()
+  else gfx.resolution.reset()
   sound.update(p, value === 'running')
   hud()
 }
@@ -595,6 +623,7 @@ function setupUI() {
   })
 }
 const traces = []
+const tracksBuffer = new Mesh()
 let trackMesh
 function recordTracks() {
   if (!p.skid || (traces.length && p.s - traces.at(-1).s < 0.24)) return
@@ -606,8 +635,9 @@ function recordTracks() {
   if (traces.length > 180) traces.shift()
 }
 function tracks(world) {
-  if (!traces.length) return
-  let m = new Mesh()
+  if (!traces.length || traces.at(-1).s < p.s - 15) return
+  const m = tracksBuffer
+  m.reset()
   for (let i = 1; i < traces.length; i++) {
     let a = traces[i - 1],
       b = traces[i]
@@ -624,12 +654,13 @@ window.addEventListener('pointermove', () => {
   lastPointer = performance.now()
   document.body.classList.remove('clear')
 })
+let lastDraw = 0
 let dirty = true
 window.addEventListener('resize', () => {
   dirty = true
 })
 function tick(now) {
-  if (mode === 'ready' && !dirty && now - previous < 32) {
+  if ((mode === 'ready' || race.panel.open) && !dirty && now - previous < 32) {
     requestAnimationFrame(tick)
     return
   }
@@ -717,7 +748,9 @@ function tick(now) {
     camCurve = mix(camCurve, road(p.s).k, 1 - exp(-dt * 7))
   }
   if (!overlay) clock += dt
-  if ((!overlay && !fall?.done) || dirty) {
+  if (!document.hidden && !gfx.busy && ((!overlay && !race.panel.open && !fall?.done) || dirty)) {
+    if (mode === 'running' && !document.hidden) gfx.resolution.sample((now - lastDraw) * 0.001)
+    lastDraw = now
     render()
     dirty = false
   }
@@ -725,7 +758,10 @@ function tick(now) {
 }
 async function boot() {
   gfx = await renderer($('screen'))
-  horizon = gfx.upload(hills())
+  riderBuffer = new Mesh(gfx.mobile)
+  rivalBuffer = new Mesh(gfx.mobile)
+  carBuffer = new Mesh(gfx.mobile)
+  horizon = gfx.upload(hills(gfx.mobile))
   $('engine').textContent = gfx.name
   setupUI()
   document.body.classList.add('loaded')

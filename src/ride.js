@@ -63,12 +63,16 @@ export class Ride {
     this.load = clamp(abs(load) / grip)
     const lateral = clamp(load, -grip, grip) - g * r.bank
     // Net force along the velocity vector. Drag uses a posture-dependent CdA.
-    const area = mix(0.56, 0.235, this.tuck) + 0.17 * this.brake
+    // A relaxed coast is narrower than spreading out to brake or check speed.
+    const ridingArea = mix(0.35, 0.235, this.tuck)
+    const area = mix(ridingArea, 0.56, max(this.brake, this.slide)) + 0.17 * this.brake
     const aero = (0.5 * 1.19 * area * v * v * setup.drag) / 78
     const gravity = g * (r.grade * cos(this.heading) - r.bank * sin(this.heading))
-    const scrub =
-      (0.018 * abs(lateral) + 0.006 * load * load) * smooth(v / 7) + slip * setup.grip * g * 0.61
-    const drag = aero + g * (0.014 + (off ? 0.22 * smooth(v / 6) : 0)) + scrub + this.brake * 4.1
+    // Gentle turns cost little. Hard carves still scrub speed, and a bank
+    // supporting the turn does not count as wheel load.
+    const scrub = 0.008 * load * load * smooth(v / 7) + slip * setup.grip * g * 0.61
+    const rolling = g * (0.011 + (off ? 0.22 * smooth(v / 6) : 0))
+    const drag = aero + rolling + scrub + this.brake * 4.1
     // Arcade assist ramps with the rider's posture and the wheels regaining grip.
     // Cut it immediately when braking or sliding, even while the rider is still low.
     const drive = tucking && !off ? this.tuck * (1 - this.slide) * (1 - this.brake) : 0

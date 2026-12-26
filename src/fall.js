@@ -230,8 +230,8 @@ export class Fall {
     }
     this.done = (this.time > 2.6 && this.quiet > 0.58) || this.time > 32
   }
-  mesh(clock) {
-    const m = fallingRider(this.j, clock, this.release.blend(this.human.pose, this.time))
+  mesh(clock, target) {
+    const m = fallingRider(this.j, clock, this.release.blend(this.human.pose, this.time), target)
     m.map = null
     m.mat = this.splash ? 13 : 4
     if (this.splash) {
