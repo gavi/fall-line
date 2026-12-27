@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import test from 'node:test'
 import { Pair } from '../src/pair.js'
 import { grid, snapshot } from '../src/race.js'
-import worker, { validPacket } from '../relay/worker.js'
+import worker, { RaceRoom, validPacket } from '../relay/worker.js'
 
 function pairing(t, host = false, id = 'f'.repeat(32)) {
   const direct = new EventEmitter()
@@ -117,4 +117,56 @@ test('the relay accepts game packets only, and checks the game origin before all
     headers: { Upgrade: 'websocket', Origin: 'https://other.example' },
   })
   assert.equal((await worker.fetch(req, { GAME_ORIGIN: 'https://gavi.github.io' })).status, 403)
+})
+test('the relay keeps a race alive after a stalled network and still stops a flood', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  globalThis.WebSocket ??= { OPEN: 1 }
+  const packet = JSON.stringify({ kind: 'ride', round: 1, values: snapshot(grid(true)), reason: '' })
+  const room = () => {
+    const socket = () => ({
+      readyState: 1,
+      got: 0,
+      send() {
+        this.got++
+      },
+      close() {
+        this.readyState = 3
+      },
+      serializeAttachment(value) {
+        this.saved = structuredClone(value)
+      },
+      deserializeAttachment() {
+        return this.saved ?? null
+      },
+    })
+    const [a, b] = [socket(), socket()]
+    return { a, b, relay: new RaceRoom({ getWebSockets: () => [a, b] }) }
+  }
+  const stalled = room()
+  for (let i = 0; i < 60; i++) {
+    t.mock.timers.tick(48)
+    stalled.relay.webSocketMessage(stalled.a, packet)
+  }
+  t.mock.timers.tick(5000)
+  for (let i = 0; i < 105; i++) stalled.relay.webSocketMessage(stalled.a, packet)
+  assert.equal(stalled.a.readyState, 1)
+  assert.equal(stalled.b.got, 165)
+  const flood = room()
+  for (let i = 0; i < 1000 && flood.a.readyState === 1; i++) flood.relay.webSocketMessage(flood.a, packet)
+  assert.equal(flood.a.readyState, 3)
+  assert.ok(flood.b.got <= 360)
+})
+test('each address has its own allowance for joining the relay', async () => {
+  const keys = []
+  const env = {
+    GAME_ORIGIN: 'https://gavi.github.io',
+    HANDSHAKES: { limit: async ({ key }) => (keys.push(key), { success: false }) },
+  }
+  for (const ip of ['192.0.2.1', '192.0.2.2']) {
+    const req = new Request('https://example.com/v1/' + 'a'.repeat(32) + '/host', {
+      headers: { Upgrade: 'websocket', Origin: env.GAME_ORIGIN, 'CF-Connecting-IP': ip },
+    })
+    assert.equal((await worker.fetch(req, env)).status, 429)
+  }
+  assert.deepEqual(keys, ['192.0.2.1', '192.0.2.2'])
 })

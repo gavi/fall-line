@@ -2,6 +2,8 @@
 // with the riders and PeerJS. Nothing about a race is stored in a database.
 const route = /^\/v1\/([a-f0-9]{32})\/(host|guest)$/
 const lifetime = 30 * 60 * 1000
+const perSecond = 48,
+  burst = 360
 
 export default {
   async fetch(request, env) {
@@ -9,7 +11,8 @@ export default {
     if (!match || request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return new Response('Fall Line race relay', { status: 404 })
     if (request.headers.get('Origin') !== env.GAME_ORIGIN) return new Response(null, { status: 403 })
-    const permit = await env.HANDSHAKES.limit({ key: 'fall-line:connect' })
+    // One busy address must not use up the allowance of every other rider.
+    const permit = await env.HANDSHAKES.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' })
     if (!permit.success) return new Response(null, { status: 429 })
     return env.ROOMS.getByName(match[1]).fetch(request)
   },
@@ -65,9 +68,12 @@ export class RaceRoom {
   }
   webSocketMessage(ws, message) {
     const now = Date.now()
-    let rate = ws.deserializeAttachment()
-    if (!rate || now - rate.start >= 1000) rate = { start: now, count: 0 }
-    if (++rate.count > 48 || !validPacket(message)) {
+    // A phone that loses its signal for a few seconds delivers everything it
+    // queued at once. Allow that burst while still limiting the average rate.
+    const rate = ws.deserializeAttachment() ?? { at: now, left: burst }
+    rate.left = Math.min(burst, rate.left + ((now - rate.at) * perSecond) / 1000) - 1
+    rate.at = now
+    if (rate.left < 0 || !validPacket(message)) {
       this.close(1008, 'Invalid race update')
       return
     }

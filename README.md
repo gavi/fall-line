@@ -53,7 +53,7 @@ Creating or joining a room uses [PeerJS Cloud](https://peerjs.com/client/getting
 
 ### Hosting a relay
 
-The Worker in `relay/` only accepts WebSockets from the configured game origin. Forks and self-hosted builds should set `GAME_ORIGIN` in `relay/wrangler.jsonc`, deploy with `npx wrangler deploy --config relay/wrangler.jsonc` and set `relayOrigin` in `src/pair.js` to the resulting `wss://` origin before building. Set it to an empty string for direct-only pairing. For a local test, run `npx wrangler dev --local --config relay/wrangler.jsonc --var GAME_ORIGIN:http://127.0.0.1:4173 --port 8753` and build with `ws://127.0.0.1:8753` as the relay origin. The game needs no Cloudflare credentials. The Worker limits connection attempts per Cloudflare location, caps packets at 512 characters and accepts at most 48 updates per second per rider.
+The Worker in `relay/` only accepts WebSockets from the configured game origin. Forks and self-hosted builds should set `GAME_ORIGIN` in `relay/wrangler.jsonc`, deploy with `npx wrangler deploy --config relay/wrangler.jsonc` and set `relayOrigin` in `src/pair.js` to the resulting `wss://` origin before building. Set it to an empty string for direct-only pairing. For a local test, run `npx wrangler dev --local --config relay/wrangler.jsonc --var GAME_ORIGIN:http://127.0.0.1:4173 --port 8753` and build with `ws://127.0.0.1:8753` as the relay origin. The game needs no Cloudflare credentials. The Worker limits connection attempts per IP address at each Cloudflare location and caps packets at 512 characters. Each rider can average 48 updates per second, with room for a burst of up to 360 when a stalled connection recovers.
 
 ## Handling
 
